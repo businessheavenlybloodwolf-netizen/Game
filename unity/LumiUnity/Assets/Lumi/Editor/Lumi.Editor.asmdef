@@ -1,0 +1,24 @@
+{
+    "name": "Lumi.Editor",
+    "rootNamespace": "Lumi.EditorTools",
+    "references": [
+        "Lumi.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.HighDefinition.Runtime"
+    ],
+    "includePlatforms": [ "Editor" ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.render-pipelines.high-definition",
+            "expression": "17.0.0",
+            "define": "LUMI_HDRP"
+        }
+    ],
+    "noEngineReferences": false
+}

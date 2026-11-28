@@ -1,0 +1,621 @@
+// Spielregeln + Level-Bauer. Startet von selbst (keine Szene nötig), liest Resources/Data/<Level>.json
+// (aus dem Web-Spiel exportiert), stellt die importierte Szenerie (Resources/Levels/<Level>) auf und erzeugt alle Objekte.
+using System.Collections.Generic;
+using UnityEngine;
+#if LUMI_HDRP
+using UnityEngine.Rendering.HighDefinition;
+#endif
+
+namespace Lumi
+{
+    [DefaultExecutionOrder(-100)]
+    public class LumiGame : MonoBehaviour
+    {
+        public static LumiGame Instance;
+        public LumiPlayer Player;
+        public LumiSave Save;
+        public int World, Index = -1;
+        public string Kind = "kingdom", Title = "";
+        public float LevelTime;
+        public bool Paused, Busy;
+        public int SparksHere, SparksTotal;
+
+        Transform level;
+        Dictionary<string, object> data;
+        readonly List<LumiPortal> portals = new List<LumiPortal>();
+        readonly List<LumiNpc> npcs = new List<LumiNpc>();
+        readonly List<LumiEnemy> enemies = new List<LumiEnemy>();
+        readonly List<LumiCrate> crates = new List<LumiCrate>();
+        readonly List<LumiPoundSpot> poundSpots = new List<LumiPoundSpot>();
+        readonly List<LumiCheckpoint> checkpoints = new List<LumiCheckpoint>();
+        readonly List<LumiHazard> hazards = new List<LumiHazard>();
+        LumiBoss boss;
+        Vector3 respawn; float respawnYaw, killY = -60f;
+        Vector2 boundC; float boundR;
+        string toast = ""; float toastT, bannerT;
+        Camera cam; int lastW, lastH;
+
+        // ---------- Start ----------
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (Instance) return;
+            var g = new GameObject("LumiGame");
+            DontDestroyOnLoad(g);
+            g.AddComponent<LumiGame>();
+        }
+
+        void Awake()
+        {
+            Instance = this;
+            Application.targetFrameRate = -1;
+            QualitySettings.vSyncCount = 0;
+            Physics.autoSyncTransforms = true;
+            Save = LumiSave.Load();
+            LumiGraphics.Mode = (Upscaler)Mathf.Clamp(Save.upscaler, 0, (int)Upscaler.Count - 1);
+            LumiGraphics.RayTracing = Save.rayTracing;
+            // vorhandene Kameras/Lichter der (leeren) Szene stören nicht – wir bauen eigene
+            foreach (var c in FindObjectsOfType<Camera>()) c.gameObject.SetActive(false);
+            var lc = LumiCamera.Create();
+            DontDestroyOnLoad(lc.gameObject);
+            cam = lc.GetComponent<Camera>();
+            Player = LumiPlayer.Create();
+            DontDestroyOnLoad(Player.gameObject);
+            lc.Target = Player.transform;
+            LumiGraphics.Apply(cam);
+            lastW = Screen.width; lastH = Screen.height;
+            Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
+        }
+
+        void Start() { Load(Mathf.Clamp(Save.lastWorld, 0, 7), -1, null); }
+
+        public int MoonsWorld => Save.MoonCount(World);
+        public int BossReq => 5 + World;
+        string MoonKey(string id) => Index < 0 ? $"W{World}:{id}" : $"W{World}:L{Index}:{id}";
+
+        // ---------- Level laden ----------
+        public void Load(int w, int i, string from)
+        {
+            Busy = true;
+            if (level) Destroy(level.gameObject);
+            portals.Clear(); npcs.Clear(); enemies.Clear(); crates.Clear(); poundSpots.Clear(); checkpoints.Clear(); hazards.Clear(); boss = null;
+            World = w; Index = i; LevelTime = 0f; SparksHere = 0; SparksTotal = 0;
+            level = new GameObject(U.LevelKey(w, i)).transform;
+
+            var txt = Resources.Load<TextAsset>("Data/" + U.LevelKey(w, i));
+            data = txt ? MiniJson.Parse(txt.text) as Dictionary<string, object> : null;
+            if (data == null)
+            {
+                data = new Dictionary<string, object>();
+                Toast($"Leveldaten fehlen: Resources/Data/{U.LevelKey(w, i)}.json – im Editor 'Lumi > Level importieren' ausführen", 30f);
+            }
+            Kind = U.Str(data, "kind", "kingdom");
+            Title = U.Str(data, "name", U.LevelKey(w, i));
+            BuildEnvironment();
+            BuildScenery();
+            BuildObjects();
+            PlacePlayer(from);
+            if (i < 0) { Save.lastWorld = w; Save.Store(); }
+            bannerT = 5f;
+            Busy = false;
+        }
+
+        void BuildEnvironment()
+        {
+            var th = U.Obj(data, "theme");
+            // Sonne: Richtung zur Sonne aus dem Web-Spiel → Lichtrichtung (X gespiegelt)
+            var sd = U.Arr(th, "sunDir");
+            Vector3 toSun = sd.Count == 3 ? U.ToU(U.D(sd[0]), U.D(sd[1]), U.D(sd[2])) : new Vector3(-0.5f, 0.8f, 0.3f);
+            var sunGo = new GameObject("Sonne");
+            sunGo.transform.SetParent(level, false);
+            sunGo.transform.rotation = Quaternion.LookRotation(-toSun.normalized);
+            Light sun;
+#if LUMI_HDRP
+            sunGo.AddHDLight(LightType.Directional);
+            sun = sunGo.GetComponent<Light>();
+            sun.intensity = 100000f * (float)U.Num(th, "sunI", 2.6) / 2.7f; // HDRP: Lux (echtes Sonnenlicht)
+#else
+            sun = sunGo.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = (float)U.Num(th, "sunI", 2.6) * 0.5f;
+#endif
+            sun.color = U.Col(th, "sunColor", new Color(1f, 0.95f, 0.85f));
+            sun.shadows = LightShadows.Soft;
+
+            Color fog = U.Col(th, "fog", new Color(1f, 0.9f, 0.95f));
+            float far = (float)U.Num(th, "fogFar", 280);
+#if LUMI_HDRP
+            LumiGraphics.BuildVolume(level, fog, far);
+#else
+            RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = fog;
+            RenderSettings.fogStartDistance = (float)U.Num(th, "fogNear", 70); RenderSettings.fogEndDistance = far;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = U.Col(th, "hemiSky", Color.white); RenderSettings.ambientGroundColor = U.Col(th, "hemiGround", Color.gray);
+            if (cam) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = U.Col(th, "skyTop", new Color(0.3f, 0.6f, 1f)); }
+#endif
+        }
+
+        void BuildScenery()
+        {
+            var prefab = Resources.Load<GameObject>("Levels/" + U.LevelKey(World, Index));
+            if (prefab == null)
+            {
+                Toast($"Szenerie nicht importiert: Resources/Levels/{U.LevelKey(World, Index)}.glb – im Editor 'Lumi > Level importieren' ausführen", 30f);
+                U.Shape(PrimitiveType.Cube, level, new Vector3(0, -0.5f, 0), new Vector3(400, 1, 400), new Color(0.3f, 0.6f, 0.3f), true);
+                return;
+            }
+            var g = Instantiate(prefab, level, false);
+            g.name = "Szenerie";
+            // Kollision = exakte sichtbare Oberfläche (wie im Web-Spiel: Lumi läuft auf dem, was man sieht)
+            foreach (var mf in g.GetComponentsInChildren<MeshFilter>())
+            {
+                if (mf.GetComponent<Collider>() || mf.sharedMesh == null) continue;
+                mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+            }
+        }
+
+        static T Spawn<T>(string name, Transform parent, Vector3 pos) where T : LumiActor => LumiActor.Spawn<T>(name, parent, pos);
+
+        static string QuestText(string type)
+        {
+            switch (type)
+            {
+                case "collect": return "Sammle die verstreuten Dinge ein";
+                case "deliver": return "Bring ein Paket ans Ziel";
+                case "race": return "Wettlauf";
+                case "catch": return "Fang das flinke Wesen";
+                case "defeat": return "Vertreibe die Unruhestifter";
+                case "lanterns": return "Entzünde die Laternen";
+                case "lost": return "Finde das Verlorene";
+                case "view": return "Erreiche den Aussichtspunkt";
+                default: return type;
+            }
+        }
+
+        void BuildObjects()
+        {
+            string key = U.LevelKey(World, Index);
+            foreach (var v in U.Arr(data, "sparks")) { Spawn<LumiPickup>("Funke", level, U.Vec(v)).Setup(PickupType.Spark, null); SparksTotal++; }
+            foreach (var v in U.Arr(data, "hearts")) Spawn<LumiPickup>("Herz", level, U.Vec(v)).Setup(PickupType.Heart, null);
+            foreach (var v in U.Arr(data, "moons"))
+            {
+                var o = U.Obj(v); string id = U.Str(o, "id");
+                if (Save.moons.Contains(MoonKey(id))) continue;
+                Spawn<LumiPickup>("Mondstein", level, U.Vec(U.Get(o, "pos"))).Setup(PickupType.Moon, id);
+            }
+            if (U.Get(data, "key") is List<object> kp && !Save.keys.Contains(World)) Spawn<LumiPickup>("Schlüssel", level, U.Vec(kp)).Setup(PickupType.Key, "key");
+            if (U.Get(data, "goal") is List<object> gp) Spawn<LumiPickup>("Ziel", level, U.Vec(gp)).Setup(PickupType.Goal, "goal");
+
+            foreach (var v in U.Arr(data, "checkpoints"))
+            {
+                var o = U.Obj(v);
+                var c = Spawn<LumiCheckpoint>("Kontrollpunkt", level, U.XYZ(o));
+                c.Yaw = U.YawToU(U.Num(o, "yaw"));
+                checkpoints.Add(c);
+            }
+
+            // Röhren und Tore – Sperr-Regeln wie im Web-Spiel
+            void AddPortal(Dictionary<string, object> o, bool pipe)
+            {
+                var tg = U.Obj(o, "target");
+                string type = U.Str(tg, "type", "kingdom"); int idx = (int)U.Num(tg, "i");
+                bool locked = U.Bool(o, "locked");
+                if (type == "bonus") locked = !Save.keys.Contains(World);
+                else if (type == "boss") locked = MoonsWorld < BossReq;
+                else locked = false;
+                float y = (float)U.Num(o, "y");
+                var p = Spawn<LumiPortal>(pipe ? "Röhre" : "Tor", level, U.XYZ(o));
+                p.Setup(type, idx, U.Str(o, "name"), locked, pipe, (float)U.Num(o, "top", y + 1.6) - y);
+                portals.Add(p);
+            }
+            foreach (var v in U.Arr(data, "pipes")) AddPortal(U.Obj(v), true);
+            foreach (var v in U.Arr(data, "gates")) AddPortal(U.Obj(v), false);
+
+            var quests = new Dictionary<int, Dictionary<string, object>>();
+            foreach (var v in U.Arr(data, "quests")) { var o = U.Obj(v); quests[(int)U.Num(o, "i")] = o; }
+            int ni = 0;
+            foreach (var v in U.Arr(data, "npcs"))
+            {
+                var o = U.Obj(v); string kind = U.Str(o, "kind");
+                int q = U.Get(o, "quest") == null ? -1 : (int)U.Num(o, "quest");
+                string text = kind == "shop" ? "Laden – kommt in Phase 2" : kind == "lost" ? "Fundbüro" : "…";
+                if (quests.TryGetValue(q, out var qo)) text = $"{U.Str(qo, "name")}: {QuestText(U.Str(qo, "type"))}";
+                var n = Spawn<LumiNpc>("Figur", level, U.XYZ(o));
+                n.Setup(kind, q, text, $"Levels/{key}_Npc_{ni++}");
+                npcs.Add(n);
+            }
+
+            foreach (var v in U.Arr(data, "enemies"))
+            {
+                var o = U.Obj(v); string type = U.Str(o, "type", "nebling");
+                var e = Spawn<LumiEnemy>("Gegner " + type, level, U.Vec(U.Get(o, "pos")));
+                e.Setup(type, $"Levels/{key}_Enemy_{type}", (float)U.Num(o, "range", 3), U.Str(o, "axis", "x") == "x", (float)U.Num(o, "speed", 2.2), U.Bool(o, "chase"));
+                enemies.Add(e);
+            }
+
+            foreach (var v in U.Arr(data, "movers"))
+            {
+                var o = U.Obj(v);
+                var m = Spawn<LumiMover>("Bewegte Plattform", level, U.Vec(U.Get(o, "from")));
+                m.Shape(U.Str(o, "shape") == "cyl", (float)U.Num(o, "r"), (float)U.Num(o, "w"), (float)U.Num(o, "d"), (float)U.Num(o, "h", 0.8), new Color(0.95f, 0.75f, 0.45f));
+                m.From = U.Vec(U.Get(o, "from")); m.To = U.Vec(U.Get(o, "to"));
+                m.Period = (float)U.Num(o, "period", 5); m.Phase = (float)U.Num(o, "phase");
+                var c = U.Obj(o, "circle");
+                if (c != null)
+                {
+                    m.Circle = true;
+                    m.CircleCenter = U.ToU(U.Num(c, "cx"), U.Num(c, "cy"), U.Num(c, "cz"));
+                    m.CircleR = (float)U.Num(c, "R"); m.CircleSpeed = (float)U.Num(c, "speed", 1); m.Angle = (float)U.Num(c, "phase");
+                }
+            }
+            foreach (var v in U.Arr(data, "crumbles"))
+            {
+                var o = U.Obj(v);
+                var c = Spawn<LumiCrumble>("Bröckel-Plattform", level, U.Vec(U.Get(o, "pos")));
+                c.Shape(U.Str(o, "shape") == "cyl", (float)U.Num(o, "r"), (float)U.Num(o, "w"), (float)U.Num(o, "d"), 0.8f, new Color(1f, 0.8f, 0.6f));
+                c.Home = c.transform.position;
+            }
+            foreach (var v in U.Arr(data, "blinks"))
+            {
+                var o = U.Obj(v);
+                var b = Spawn<LumiBlink>("Blink-Plattform", level, U.Vec(U.Get(o, "pos")));
+                b.Group = (int)U.Num(o, "group"); b.Period = (float)U.Num(o, "period", 4);
+                b.Col = b.Group != 0 ? new Color(0.42f, 0.83f, 1f) : new Color(1f, 0.48f, 0.72f);
+                b.Shape(true, (float)U.Num(o, "r", 1.5), 0, 0, 0.6f, b.Col);
+            }
+            foreach (var v in U.Arr(data, "ghosts"))
+            {
+                var o = U.Obj(v);
+                Spawn<LumiGhost>("Geister-Plattform", level, U.XYZ(o) - Vector3.up * 0.3f).Shape(true, (float)U.Num(o, "r", 1.4), 0, 0, 0.6f, new Color(0.9f, 0.94f, 1f));
+            }
+            foreach (var v in U.Arr(data, "bouncers"))
+            {
+                var o = U.Obj(v);
+                Spawn<LumiBouncer>("Trampolin", level, U.XYZ(o)).Strength = (float)U.Num(o, "strength", 23);
+            }
+            foreach (var v in U.Arr(data, "updrafts"))
+            {
+                var o = U.Obj(v); double y0 = U.Num(o, "y0");
+                var u = Spawn<LumiUpdraft>("Aufwind", level, U.ToU(U.Num(o, "x"), y0, U.Num(o, "z")));
+                u.R = (float)U.Num(o, "r", 2); u.Y0 = (float)y0; u.Y1 = (float)U.Num(o, "y1", y0 + 10); u.Strength = (float)U.Num(o, "strength", 55);
+            }
+            foreach (var v in U.Arr(data, "geysers"))
+            {
+                var o = U.Obj(v);
+                var gz = Spawn<LumiGeyser>("Geysir", level, U.ToU(U.Num(o, "x"), U.Num(o, "top"), U.Num(o, "z")));
+                gz.Phase = (float)U.Num(o, "phase"); gz.Period = (float)U.Num(o, "period", 4);
+            }
+            foreach (var v in U.Arr(data, "firebars"))
+            {
+                var o = U.Obj(v);
+                Spawn<LumiFirebar>("Feuerstange", level, U.Vec(U.Get(o, "pos"))).Setup((float)U.Num(o, "len", 4), (float)U.Num(o, "speed", 1.4), (int)U.Num(o, "balls", 5), new Color(1f, 0.54f, 0.24f));
+            }
+            foreach (var v in U.Arr(data, "crates"))
+            {
+                var o = U.Obj(v);
+                var c = Spawn<LumiCrate>("Kiste", level, U.Vec(U.Get(o, "pos")));
+                c.Sparks = (int)U.Num(o, "sparks", 3);
+                c.MoonId = U.Get(o, "moon") as string;
+                if (!string.IsNullOrEmpty(c.MoonId) && Save.moons.Contains(MoonKey(c.MoonId))) c.MoonId = null;
+                SparksTotal += c.Sparks;
+                crates.Add(c);
+            }
+            foreach (var v in U.Arr(data, "poundSpots"))
+            {
+                var o = U.Obj(v); string id = U.Str(o, "id");
+                if (Save.moons.Contains(MoonKey(id))) continue;
+                var p = Spawn<LumiPoundSpot>("Stampf-Punkt", level, U.XYZ(o));
+                p.Id = id; poundSpots.Add(p);
+            }
+
+            string style = U.Str(data, "hazardStyle", "meadow");
+            foreach (var v in U.Arr(data, "hazards"))
+            {
+                var o = U.Obj(v);
+                var h = Spawn<LumiHazard>("Senke", level, Vector3.zero);
+                h.Setup((float)U.Num(o, "minX"), (float)U.Num(o, "maxX"), (float)U.Num(o, "minZ"), (float)U.Num(o, "maxZ"), (float)U.Num(o, "level"), style);
+                hazards.Add(h);
+            }
+            killY = U.Get(data, "killY") == null ? -60f : (float)U.Num(data, "killY");
+            var bd = U.Obj(data, "bound");
+            boundR = bd != null ? (float)U.Num(bd, "r") : 0f;
+            boundC = bd != null ? new Vector2(-(float)U.Num(bd, "cx"), (float)U.Num(bd, "cz")) : Vector2.zero;
+
+            var bo = U.Obj(data, "boss");
+            if (bo != null && !Save.bosses.Contains($"W{World}"))
+            {
+                boss = Spawn<LumiBoss>("Boss", level, U.Vec(U.Get(bo, "center")));
+                boss.Setup(U.Str(bo, "type"), $"Levels/{key}_Boss", (float)U.Num(bo, "arenaR", 18), (int)U.Num(bo, "hp", 3));
+            }
+        }
+
+        void PlacePlayer(string from)
+        {
+            var sp = U.Obj(data, "spawn");
+            respawn = U.XYZ(sp); respawnYaw = U.YawToU(U.Num(sp, "yaw"));
+            if (!string.IsNullOrEmpty(from) && Index < 0)
+            {
+                // zurück aus einem Sublevel: an der Röhre/dem Tor auftauchen
+                string[] parts = from.Split(':');
+                foreach (var p in portals)
+                {
+                    if (p.TargetType != parts[0] || (parts[0] == "challenge" && parts.Length > 1 && p.TargetIndex.ToString() != parts[1])) continue;
+                    respawn = p.Pipe ? p.transform.position + Vector3.up * (p.Top + 0.3f) : p.transform.position + p.transform.forward * 3f;
+                    break;
+                }
+            }
+            Player.GravityMul = (float)U.Num(data, "gravity", 1);
+            Player.Health = Player.MaxHealth;
+            Player.ResetAt(respawn, respawnYaw);
+        }
+
+        // ---------- Laufzeit ----------
+        void Update()
+        {
+            if (Screen.width != lastW || Screen.height != lastH) { lastW = Screen.width; lastH = Screen.height; LumiGraphics.Apply(cam); }
+            if (toastT > 0f) toastT -= Time.unscaledDeltaTime;
+            if (bannerT > 0f) bannerT -= Time.unscaledDeltaTime;
+
+            if (LumiInput.MenuDown) SetPaused(!Paused);
+            if (LumiInput.GraphicsDown) { LumiGraphics.Mode = (Upscaler)(((int)LumiGraphics.Mode + 1) % (int)Upscaler.Count); Save.upscaler = (int)LumiGraphics.Mode; Save.Store(); LumiGraphics.Apply(cam); Toast(LumiGraphics.Describe(), 4f); }
+            if (LumiInput.RayTracingDown) { LumiGraphics.RayTracing = !LumiGraphics.RayTracing; Save.rayTracing = LumiGraphics.RayTracing; Save.Store(); LumiGraphics.Apply(cam); Toast(LumiGraphics.Describe(), 4f); }
+            if (LumiInput.InfoDown) Toast(LumiGraphics.Describe() + $"   ·   {1f / Mathf.Max(0.0001f, Time.smoothDeltaTime):0} FPS", 4f);
+            if (LumiInput.QuitDown) Quit();
+            if (LumiInput.InteractDown) Interact();
+            if (Paused || Busy) return;
+
+            LevelTime += Time.deltaTime;
+            var f = Player.Feet;
+            if (f.y < killY) { Fell(); return; }
+            foreach (var h in hazards) if (h.Kills(f)) { Fell(); return; }
+            if (boundR > 0f)
+            {
+                var d = new Vector2(f.x, f.z) - boundC;
+                if (d.magnitude > boundR)
+                {
+                    var inside = boundC + d.normalized * boundR;
+                    var cc = Player.GetComponent<CharacterController>();
+                    cc.Move(new Vector3(inside.x - f.x, 0, inside.y - f.z));
+                }
+            }
+        }
+
+        void SetPaused(bool p)
+        {
+            Paused = p;
+            Time.timeScale = p ? 0f : 1f;
+            Cursor.lockState = p ? CursorLockMode.None : CursorLockMode.Locked;
+            Cursor.visible = p;
+        }
+
+        public void Collect(LumiPickup pk)
+        {
+            switch (pk.Type)
+            {
+                case PickupType.Spark:
+                    SparksHere++; Save.sparks++; Sfx("spark");
+                    if (Save.sparks % 50 == 0) Player.Heal();
+                    break;
+                case PickupType.Heart: Player.Heal(); Sfx("heart"); break;
+                case PickupType.Moon:
+                    if (!Save.moons.Contains(MoonKey(pk.Id))) Save.moons.Add(MoonKey(pk.Id));
+                    Save.Store();
+                    Toast($"Mondstein! Mondsteine: {MoonsWorld}");
+                    Sfx("moon");
+                    foreach (var p in portals) if (p.TargetType == "boss" && p.Locked && MoonsWorld >= BossReq) { p.Locked = false; p.Refresh(); Toast("Das Boss-Tor hat sich geöffnet!", 3f); }
+                    break;
+                case PickupType.Key:
+                    if (!Save.keys.Contains(World)) Save.keys.Add(World);
+                    Save.Store();
+                    Toast("Schlüssel gefunden – der Geheime Pfad im Reich ist offen!", 3.5f);
+                    Sfx("key");
+                    break;
+                case PickupType.Goal:
+                    if (!Save.moons.Contains(MoonKey("goal"))) Save.moons.Add(MoonKey("goal"));
+                    Save.Store();
+                    Toast($"{Title} geschafft! Mondsteine: {MoonsWorld}", 4f);
+                    Sfx("goal");
+                    Busy = true;
+                    Invoke(nameof(BackToKingdom), 2.5f);
+                    break;
+            }
+        }
+
+        void BackToKingdom() { Travel("kingdom", 0); }
+
+        public void ReachCheckpoint(LumiCheckpoint c)
+        {
+            foreach (var o in checkpoints) o.Active = false;
+            c.Active = true;
+            respawn = c.transform.position; respawnYaw = c.Yaw;
+            Sfx("checkpoint");
+        }
+
+        public void OnSpin(LumiPlayer p)
+        {
+            Vector3 c = p.Center;
+            foreach (var e in enemies) if (e && e.Alive && Flat(e.transform.position, c) < 1.7f && Mathf.Abs(e.transform.position.y + 0.5f - c.y) < 1.6f) e.Defeat();
+            foreach (var k in crates) if (k && !k.Broken && Vector3.Distance(k.transform.position + Vector3.up * 0.5f, c) < 1.7f) k.Smash();
+            if (boss && boss.Alive && Flat(boss.transform.position, c) < 3.5f) boss.TryHit();
+        }
+
+        public void OnPound(LumiPlayer p, Vector3 feet)
+        {
+            foreach (var s in poundSpots)
+                if (s && !s.Done && Flat(s.transform.position, feet) < 1.8f && Mathf.Abs(s.transform.position.y - feet.y) < 0.6f)
+                {
+                    s.Done = true; s.gameObject.SetActive(false);
+                    SpawnMoon(s.transform.position + Vector3.up * 2.2f, s.Id);
+                }
+            foreach (var k in crates) if (k && !k.Broken && Vector3.Distance(k.transform.position, feet) < 1.9f) k.Smash();
+            foreach (var e in enemies) if (e && e.Alive && Flat(e.transform.position, feet) < 2.3f && Mathf.Abs(e.transform.position.y - feet.y) < 1.2f) e.Defeat();
+            if (boss && boss.Alive && Flat(boss.transform.position, feet) < 4.5f) boss.TryHit();
+            Sfx("land");
+        }
+
+        static float Flat(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
+        void Interact()
+        {
+            if (Paused) { if (Index >= 0) { SetPaused(false); Travel("kingdom", 0); } return; }
+            if (Busy) return;
+            Vector3 f = Player.Feet;
+            foreach (var p in portals)
+            {
+                if (Flat(p.transform.position, f) > p.Radius || Mathf.Abs(p.transform.position.y - f.y) > 4f) continue;
+                if (p.Locked)
+                {
+                    Toast(p.TargetType == "boss" ? $"Du brauchst {BossReq} Mondsteine (du hast {MoonsWorld})." : "Verschlossen – finde zuerst den Schlüssel in den Herausforderungen.", 3f);
+                    Sfx("hurt");
+                    return;
+                }
+                Travel(p.TargetType, p.TargetIndex);
+                return;
+            }
+            foreach (var n in npcs) if (n && Vector3.Distance(n.transform.position, f) < 3f) { Toast(n.Text, 3.5f); Sfx("talk"); return; }
+        }
+
+        public void Travel(string type, int idx)
+        {
+            CancelInvoke();
+            int target = type == "challenge" ? idx : type == "boss" ? 5 : type == "bonus" ? 6 : -1;
+            string from = null;
+            if (target < 0 && Index >= 0) from = Index == 5 ? "boss" : Index == 6 ? "bonus" : $"challenge:{Index}";
+            Save.Store();
+            Load(World, target, from);
+        }
+
+        public void SpawnMoon(Vector3 at, string id)
+        {
+            if (Save.moons.Contains(MoonKey(id))) return;
+            Spawn<LumiPickup>("Mondstein", level, at).Setup(PickupType.Moon, id);
+        }
+
+        public void SpawnSparks(Vector3 at, int n)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                float a = i * Mathf.PI * 2f / Mathf.Max(1, n);
+                Spawn<LumiPickup>("Funke", level, at + new Vector3(Mathf.Cos(a) * 0.9f, 0.6f, Mathf.Sin(a) * 0.9f)).Setup(PickupType.Spark, null);
+            }
+        }
+
+        public void BossDefeated(LumiBoss b)
+        {
+            if (!Save.bosses.Contains($"W{World}")) Save.bosses.Add($"W{World}");
+            Save.Store();
+            Toast("Boss besiegt!", 4f);
+            Spawn<LumiPickup>("Ziel", level, b.Center + Vector3.up * 1.5f).Setup(PickupType.Goal, "goal");
+        }
+
+        void Fell()
+        {
+            Player.Health--;
+            Sfx("fall");
+            if (Player.Health <= 0) { PlayerDied(); return; }
+            Player.ResetAt(respawn, respawnYaw);
+        }
+
+        public void PlayerDied()
+        {
+            Toast("Lumi ruht sich kurz aus …", 2f);
+            Player.Health = Player.MaxHealth;
+            Player.ResetAt(respawn, respawnYaw);
+        }
+
+        public void Toast(string text, float seconds = 2.5f) { toast = text; toastT = seconds; Debug.Log("[Lumi] " + text); }
+
+        // Töne: Resources/Audio/<name> (Phase 2: Export der Web-Audio-Synthese). Fehlen sie, bleibt es still.
+        static readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
+        public static void Sfx(string name)
+        {
+            if (!clips.TryGetValue(name, out var c)) { c = Resources.Load<AudioClip>("Audio/" + name); clips[name] = c; }
+            if (c && LumiCamera.Main) AudioSource.PlayClipAtPoint(c, LumiCamera.Main.transform.position, 0.8f);
+        }
+
+        void Quit()
+        {
+            Save.Store();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        // ---------- Anzeige ----------
+        GUIStyle big, mid, small;
+
+        void Label(string s, float x, float y, GUIStyle st, Color c, bool center = false)
+        {
+            var size = st.CalcSize(new GUIContent(s));
+            var r = new Rect(center ? x - size.x / 2f : x, y, size.x, size.y);
+            var old = st.normal.textColor;
+            st.normal.textColor = new Color(0, 0, 0, 0.55f * c.a);
+            GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), s, st);
+            st.normal.textColor = c;
+            GUI.Label(r, s, st);
+            st.normal.textColor = old;
+        }
+
+        void OnGUI()
+        {
+            float k = Screen.height / 1080f;
+            if (big == null) { big = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold }; mid = new GUIStyle(GUI.skin.label); small = new GUIStyle(GUI.skin.label); }
+            big.fontSize = Mathf.RoundToInt(40 * k); mid.fontSize = Mathf.RoundToInt(28 * k); small.fontSize = Mathf.RoundToInt(22 * k);
+
+            // Schilder über Röhren und Figuren
+            if (cam && !Paused)
+                foreach (var (text, pos, col) in Signs())
+                {
+                    Vector3 sp = cam.WorldToScreenPoint(pos);
+                    if (sp.z <= 0f || sp.z > 60f) continue;
+                    Label(text, sp.x, Screen.height - sp.y, sp.z < 25f ? mid : small, col, true);
+                }
+
+            Label($"Herzen  {Player.Health} / {Player.MaxHealth}", 40 * k, 30 * k, big, new Color(1f, 0.4f, 0.5f));
+            Label($"Funken  {SparksHere} / {SparksTotal}", 40 * k, 85 * k, mid, new Color(1f, 0.85f, 0.3f));
+            Label($"Mondsteine  {MoonsWorld}   (Boss-Tor ab {BossReq})", 40 * k, 125 * k, mid, new Color(0.7f, 0.8f, 1f));
+
+            if (bannerT > 0f)
+            {
+                float a = Mathf.Clamp01(bannerT);
+                Label(Title, Screen.width / 2f, 140 * k, big, new Color(1, 1, 1, a), true);
+                Label(Index < 0 ? "Reich" : Index == 5 ? "Boss" : Index == 6 ? "Bonus" : "Herausforderung", Screen.width / 2f, 200 * k, mid, new Color(1f, 0.9f, 0.7f, a), true);
+            }
+            if (toastT > 0f && toast.Length > 0)
+            {
+                float a = Mathf.Clamp01(toastT * 2f);
+                GUI.color = new Color(1, 1, 1, 0.6f * a);
+                GUI.DrawTexture(new Rect(Screen.width * 0.12f, Screen.height - 170 * k, Screen.width * 0.76f, 70 * k), Texture2D.blackTexture);
+                GUI.color = Color.white;
+                Label(toast, Screen.width / 2f, Screen.height - 155 * k, small, new Color(1, 1, 1, a), true);
+            }
+            if (Paused)
+            {
+                GUI.color = new Color(1, 1, 1, 0.6f);
+                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.blackTexture);
+                GUI.color = Color.white;
+                float y = Screen.height * 0.28f;
+                Label("Pause", Screen.width / 2f, y, big, Color.white, true); y += 90 * k;
+                string[] lines = {
+                    "Esc  –  weiterspielen",
+                    Index >= 0 ? "E  –  zurück ins Reich" : "",
+                    "F2  –  Upscaling wechseln (Auto / DLAA / DLSS / FSR 2 / STP / Nativ)",
+                    "F3  –  Grafik-Info und FPS",
+                    "F4  –  Raytracing an/aus",
+                    "F10  –  Spiel beenden",
+                };
+                foreach (var l in lines) { if (l.Length == 0) continue; Label(l, Screen.width / 2f, y, mid, new Color(0.9f, 0.9f, 1f), true); y += 46 * k; }
+                y += 30 * k;
+                Label(LumiGraphics.Describe(), Screen.width / 2f, y, small, new Color(0.6f, 1f, 0.85f), true);
+            }
+        }
+
+        IEnumerable<(string, Vector3, Color)> Signs()
+        {
+            foreach (var p in portals) if (p) yield return (p.Label, p.LabelPos, p.Locked ? Color.gray : p.TargetType == "bonus" ? new Color(1f, 0.82f, 0.25f) : new Color(0.44f, 0.91f, 0.85f));
+            foreach (var n in npcs) if (n) yield return (n.Label, n.LabelPos, new Color(1f, 0.9f, 0.47f));
+        }
+    }
+}

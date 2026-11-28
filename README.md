@@ -225,6 +225,13 @@ npm run export:unreal        # alle 64 Level → unreal/LumiUE/Import/*.glb + Co
 Danach auf einem Windows-PC mit Unreal Engine 5.5 und Visual Studio 2022 `unreal/LumiUE/Build-Lumi.ps1` ausführen
 (Export → C++ kompilieren → Import → .exe packen). Die ganze Anleitung steht in [`unreal/LumiUE/SETUP-UNREAL.md`](unreal/LumiUE/SETUP-UNREAL.md).
 
+## Unity-6-Fassung (HDRP: DLSS, DLAA, FSR 2, Raytracing)
+
+Unter `unity/LumiUnity/` liegt dieselbe Umsetzung für **Unity 6** mit HDRP: DirectX 12 und Vulkan, DLSS und DLAA ohne Plugin,
+FSR 2, STP und Raytracing. Sie nutzt denselben Export wie die Unreal-Fassung. `unity/LumiUnity/Build-LumiUnity.ps1` installiert auf Windows
+Unity Hub und Unity 6, richtet alles ein und baut `Lumi.exe`. Die Anleitung steht in [`unity/LumiUnity/SETUP-UNITY.md`](unity/LumiUnity/SETUP-UNITY.md).
+Ohne Unity lässt sich der C#-Code mit `tools/unity-check` kompilieren und prüfen.
+
 ## Entwickeln
 
 ```bash

@@ -1,0 +1,169 @@
+// Grafik: HDRP mit DLSS / DLAA (NVIDIA), FSR 2 (AMD/alle), STP (Unity, alle Karten), Raytracing.
+// Regel wie im Web-Spiel: bis 1080p volle Auflösung (DLAA), darüber Hochskalieren aus 1080p (DLSS).
+// Frame Generation bietet Unity nicht an (siehe SETUP-UNITY.md).
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+#if LUMI_HDRP
+using UnityEngine.Rendering.HighDefinition;
+#endif
+
+namespace Lumi
+{
+    public enum Upscaler { Auto, DLAA, DLSSQuality, DLSSBalanced, DLSSPerformance, FSR, STP, Native, Count }
+
+    public static class LumiGraphics
+    {
+        public static Upscaler Mode = Upscaler.Auto;
+        public static bool RayTracing = true;
+        static float percent = 100f;
+        static bool scalerSet;
+#if LUMI_HDRP
+        static GlobalIllumination gi;
+        static ScreenSpaceReflection ssr;
+        static ScreenSpaceAmbientOcclusion ao;
+#endif
+
+        public static bool DlssAvailable
+        {
+            get
+            {
+#if LUMI_HDRP
+                return HDDynamicResolutionPlatformCapabilities.DLSSDetected;
+#else
+                return false;
+#endif
+            }
+        }
+
+        public static bool RayTracingAvailable => SystemInfo.supportsRayTracing;
+
+        public static string Name(Upscaler m)
+        {
+            switch (m)
+            {
+                case Upscaler.Auto: return "Automatisch";
+                case Upscaler.DLAA: return "DLAA";
+                case Upscaler.DLSSQuality: return "DLSS Qualität";
+                case Upscaler.DLSSBalanced: return "DLSS Ausgewogen";
+                case Upscaler.DLSSPerformance: return "DLSS Leistung";
+                case Upscaler.FSR: return "FSR 2";
+                case Upscaler.STP: return "STP";
+                default: return "Nativ (TAA)";
+            }
+        }
+
+        public static float RenderPercent(Upscaler m, int outH)
+        {
+            float auto = outH <= 1088 ? 100f : Mathf.Max(1080f / outH, 0.5f) * 100f;
+            switch (m)
+            {
+                case Upscaler.Auto: case Upscaler.FSR: case Upscaler.STP: return auto;
+                case Upscaler.DLSSQuality: return 66.7f;
+                case Upscaler.DLSSBalanced: return 58f;
+                case Upscaler.DLSSPerformance: return 50f;
+                default: return 100f;
+            }
+        }
+
+        // NVIDIA-Qualitätsstufe über den Namen (die Zahlenwerte unterscheiden sich zwischen Unity-Versionen)
+        static uint DlssQuality(string name, uint fallback)
+        {
+            var t = Type.GetType("UnityEngine.NVIDIA.DLSSQuality, UnityEngine.NVIDIAModule");
+            if (t != null && Enum.IsDefined(t, name)) return Convert.ToUInt32(Enum.Parse(t, name));
+            return fallback;
+        }
+
+        public static void Apply(Camera cam)
+        {
+            if (!cam) return;
+            int outH = Screen.height;
+            percent = RenderPercent(Mode, outH);
+            bool dlss = DlssAvailable;
+            bool wantsNvidia = Mode == Upscaler.Auto || Mode == Upscaler.DLAA || Mode == Upscaler.DLSSQuality || Mode == Upscaler.DLSSBalanced || Mode == Upscaler.DLSSPerformance;
+            if (!scalerSet)
+            {
+                DynamicResolutionHandler.SetDynamicResScaler(() => percent, DynamicResScalePolicyType.ReturnsPercentage);
+                scalerSet = true;
+            }
+#if LUMI_HDRP
+            var hd = cam.GetComponent<HDAdditionalCameraData>();
+            if (!hd) hd = cam.gameObject.AddComponent<HDAdditionalCameraData>();
+            hd.antialiasing = HDAdditionalCameraData.AntialiasingMode.TemporalAntialiasing;
+            hd.allowDynamicResolution = Mode != Upscaler.Native;
+
+            // DLSS / DLAA
+            hd.allowDeepLearningSuperSampling = dlss && wantsNvidia;
+            hd.deepLearningSuperSamplingUseCustomQualitySettings = true;
+            hd.deepLearningSuperSamplingUseCustomAttributes = true;
+            hd.deepLearningSuperSamplingUseOptimalSettings = false; // Auflösung bestimmen wir (Regel oben)
+            string q = percent >= 99.9f ? "DLAA" : Mode == Upscaler.DLSSPerformance ? "MaximumPerformance" : Mode == Upscaler.DLSSBalanced ? "Balanced" : "MaximumQuality";
+            hd.deepLearningSuperSamplingQuality = DlssQuality(q, DlssQuality("MaximumQuality", 2));
+
+            // FSR 2: gewählt – oder als Ersatz, wenn DLSS gewünscht, aber nicht verfügbar
+            hd.allowFidelityFX2SuperResolution = Mode == Upscaler.FSR || (wantsNvidia && !dlss && percent < 99.9f);
+            hd.fidelityFX2SuperResolutionUseCustomAttributes = true;
+            hd.fidelityFX2SuperResolutionUseOptimalSettings = false;
+            // STP greift automatisch, wenn weder DLSS noch FSR aktiv ist (Reihenfolge im HDRP-Asset)
+#endif
+            ApplyRayTracing();
+        }
+
+        public static void BuildVolume(Transform parent, Color fog, float fogFar)
+        {
+#if LUMI_HDRP
+            var go = new GameObject("Grafik-Volume");
+            go.transform.SetParent(parent, false);
+            var vol = go.AddComponent<Volume>();
+            vol.isGlobal = true; vol.priority = 10;
+            var prof = ScriptableObject.CreateInstance<VolumeProfile>();
+            vol.sharedProfile = prof;
+
+            var env = prof.Add<VisualEnvironment>(true);
+            env.skyType.Override((int)SkyType.PhysicallyBased);
+            env.skyAmbientMode.Override(SkyAmbientMode.Dynamic);
+            prof.Add<PhysicallyBasedSky>(true);
+
+            var f = prof.Add<Fog>(true);
+            f.enabled.Override(true);
+            f.colorMode.Override(FogColorMode.ConstantColor);
+            f.color.Override(fog);
+            f.albedo.Override(fog);
+            f.meanFreePath.Override(Mathf.Max(30f, fogFar * 0.9f));
+            f.maximumHeight.Override(60f);
+            f.enableVolumetricFog.Override(true);
+
+            gi = prof.Add<GlobalIllumination>(true);
+            gi.enable.Override(true);
+            ssr = prof.Add<ScreenSpaceReflection>(true);
+            ssr.enabled.Override(true);
+            ao = prof.Add<ScreenSpaceAmbientOcclusion>(true);
+            ao.intensity.Override(0.8f);
+            ApplyRayTracing();
+#endif
+        }
+
+        static void ApplyRayTracing()
+        {
+#if LUMI_HDRP
+            bool rt = RayTracing && RayTracingAvailable;
+            var mode = rt ? RayCastingMode.RayTracing : RayCastingMode.RayMarching;
+            if (gi) gi.tracing.Override(mode);
+            if (ssr) ssr.tracing.Override(mode);
+            if (ao) ao.rayTracing.Override(rt);
+#endif
+        }
+
+        public static string Describe()
+        {
+            int outH = Screen.height, inH = Mathf.RoundToInt(outH * percent / 100f);
+            bool wantsNvidia = Mode != Upscaler.FSR && Mode != Upscaler.STP && Mode != Upscaler.Native;
+            string tech = Mode == Upscaler.Native ? "TAA" : wantsNvidia && DlssAvailable ? (percent >= 99.9f ? "DLAA" : "DLSS") : Mode == Upscaler.STP ? "STP" : percent >= 99.9f ? "TAA" : "FSR 2";
+            string s = $"Upscaling: {Name(Mode)} -> {tech} ({inH}p -> {outH}p)";
+            s += "   ·   Raytracing: " + (!RayTracingAvailable ? "nicht verfügbar" : RayTracing ? "an" : "aus");
+            s += "   ·   Frame Generation: in Unity nicht verfügbar";
+            if (wantsNvidia && !DlssAvailable && Mode != Upscaler.Native) s += "   ·   (kein DLSS auf dieser Karte -> FSR 2)";
+            return s;
+        }
+    }
+}

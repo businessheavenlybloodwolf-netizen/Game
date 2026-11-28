@@ -1,0 +1,229 @@
+// Einrichtung im Editor – per Menü "Lumi" oder automatisch aus Build-LumiUnity.ps1 (Batch-Modus):
+//   1. Pakete (HDRP, glTFast)          → Lumi > 1. Pakete installieren
+//   2. HDRP + DLSS/FSR/STP + DX12/Vulkan → Lumi > 2. Grafik einrichten
+//   3. Level aus dem Web-Export kopieren → Lumi > 3. Level importieren
+//   4. Windows-Build                    → Lumi > 4. Windows-Build (Lumi.exe)
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.PackageManager;
+using UnityEditor.PackageManager.Requests;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+#if LUMI_HDRP
+using UnityEngine.Rendering.HighDefinition;
+#endif
+
+namespace Lumi.EditorTools
+{
+    public static class LumiSetup
+    {
+        const string Root = "Assets/Lumi";
+        const string ScenePath = "Assets/Lumi/Lumi.unity";
+        static string RepoRoot => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", ".."));
+        static string ExportDir => Environment.GetEnvironmentVariable("LUMI_EXPORT") is string e && e.Length > 0 ? e : Path.Combine(RepoRoot, "unreal", "LumiUE", "Import");
+        static string DataDir => Path.Combine(RepoRoot, "unreal", "LumiUE", "Content", "Lumi", "Data");
+
+        static void Log(string s) => Debug.Log("[Lumi] " + s);
+
+        // ---------- 1. Pakete ----------
+        static readonly string[] Packages = { "com.unity.render-pipelines.high-definition", "com.unity.cloud.gltfast" };
+        static readonly Queue<string> pkgQueue = new Queue<string>();
+        static AddRequest pkgReq;
+        static bool exitWhenDone, pkgFailed;
+
+        [MenuItem("Lumi/1. Pakete installieren (HDRP, glTFast)")]
+        public static void InstallPackages()
+        {
+            pkgQueue.Clear(); pkgFailed = false;
+            foreach (var p in Packages) pkgQueue.Enqueue(p);
+            pkgReq = null;
+            EditorApplication.update += WaitPackages;
+            Log("Pakete werden installiert …");
+        }
+
+        // nacheinander installieren (ohne Versionsnummer → passend zur Editor-Version)
+        static void WaitPackages()
+        {
+            if (pkgReq != null)
+            {
+                if (!pkgReq.IsCompleted) return;
+                if (pkgReq.Status == StatusCode.Success) Log("Installiert: " + pkgReq.Result.name + " " + pkgReq.Result.version);
+                else { pkgFailed = true; Debug.LogError("[Lumi] Paket-Installation fehlgeschlagen: " + pkgReq.Error?.message); }
+                pkgReq = null;
+            }
+            if (pkgQueue.Count > 0) { pkgReq = Client.Add(pkgQueue.Dequeue()); return; }
+            EditorApplication.update -= WaitPackages;
+            Log(pkgFailed ? "Pakete: mit Fehlern fertig." : "Pakete fertig.");
+            if (exitWhenDone) EditorApplication.Exit(pkgFailed ? 1 : 0);
+        }
+
+        // Batch: -executeMethod Lumi.EditorTools.LumiSetup.BatchPackages (ohne -quit, beendet sich selbst)
+        public static void BatchPackages() { exitWhenDone = true; InstallPackages(); }
+
+        // ---------- 2. Grafik ----------
+        [MenuItem("Lumi/2. Grafik einrichten (HDRP, DLSS, DX12/Vulkan)")]
+        public static void SetupGraphics()
+        {
+            // Windows: DirectX 12 zuerst (Raytracing + DLSS), Vulkan als zweite API (Start mit -force-vulkan)
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { UnityEngine.Rendering.GraphicsDeviceType.Direct3D12, UnityEngine.Rendering.GraphicsDeviceType.Vulkan });
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+            PlayerSettings.companyName = "Lumi";
+            PlayerSettings.productName = "Lumi";
+            PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
+            PlayerSettings.runInBackground = true;
+            SetPlayerSetting("activeInputHandler", 2); // alter Input Manager + neues Input System
+
+#if LUMI_HDRP
+            Directory.CreateDirectory(Root + "/Settings");
+            string assetPath = Root + "/Settings/LumiHDRP.asset";
+            var asset = AssetDatabase.LoadAssetAtPath<HDRenderPipelineAsset>(assetPath);
+            if (!asset)
+            {
+                asset = ScriptableObject.CreateInstance<HDRenderPipelineAsset>();
+                AssetDatabase.CreateAsset(asset, assetPath);
+            }
+            var so = new SerializedObject(asset);
+            void B(string p, bool v) { var sp = so.FindProperty("m_RenderPipelineSettings." + p); if (sp != null) sp.boolValue = v; else Log("(nicht vorhanden in dieser HDRP-Version: " + p + ")"); }
+            void F(string p, float v) { var sp = so.FindProperty("m_RenderPipelineSettings." + p); if (sp != null) sp.floatValue = v; }
+            B("supportRayTracing", true);
+            B("supportSSR", true);
+            B("supportSSGI", true);
+            B("supportSSAO", true);
+            B("supportVolumetrics", true);
+            B("supportVolumetricClouds", true);
+            B("supportMotionVectors", true);
+            B("dynamicResolutionSettings.enabled", true);
+            B("dynamicResolutionSettings.enableDLSS", true);
+            B("dynamicResolutionSettings.DLSSUseOptimalSettings", false);
+            F("dynamicResolutionSettings.minPercentage", 33f);
+            F("dynamicResolutionSettings.maxPercentage", 100f);
+            var type = so.FindProperty("m_RenderPipelineSettings.dynamicResolutionSettings.dynResType");
+            if (type != null) type.enumValueIndex = 1; // Hardware
+            // Reihenfolge der Upscaler: DLSS, dann FSR 2, dann STP (ältere HDRP-Versionen: Enum-Liste)
+            var names = so.FindProperty("m_RenderPipelineSettings.dynamicResolutionSettings.advancedUpscalerNames");
+            if (names != null && names.isArray)
+            {
+                string[] want = { "DLSS", "FSR2", "STP" };
+                names.arraySize = want.Length;
+                for (int i = 0; i < want.Length; i++) names.GetArrayElementAtIndex(i).stringValue = want[i];
+            }
+            var prio = so.FindProperty("m_RenderPipelineSettings.dynamicResolutionSettings.advancedUpscalersByPriority");
+            if (prio != null && prio.isArray && (names == null || !names.isArray))
+            {
+                int[] want = { 0, 1, 2 }; // DLSS, FSR2, STP
+                prio.arraySize = want.Length;
+                for (int i = 0; i < want.Length; i++) prio.GetArrayElementAtIndex(i).enumValueIndex = want[i];
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(asset);
+
+            GraphicsSettings.defaultRenderPipeline = asset;
+            int cur = QualitySettings.GetQualityLevel();
+            for (int i = 0; i < QualitySettings.names.Length; i++) { QualitySettings.SetQualityLevel(i, false); QualitySettings.renderPipeline = asset; }
+            QualitySettings.SetQualityLevel(cur, false);
+            Log("HDRP eingerichtet: Raytracing, SSGI, SSR, volumetrischer Nebel, dynamische Auflösung mit DLSS/FSR 2/STP.");
+#else
+            Log("HDRP ist noch nicht installiert – zuerst 'Lumi > 1. Pakete installieren', danach dieses Menü erneut.");
+#endif
+            AssetDatabase.SaveAssets();
+            EnsureScene();
+        }
+
+        static void SetPlayerSetting(string prop, int value)
+        {
+            var ps = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset").FirstOrDefault();
+            if (ps == null) return;
+            var so = new SerializedObject(ps);
+            var p = so.FindProperty(prop);
+            if (p != null) { p.intValue = value; so.ApplyModifiedPropertiesWithoutUndo(); }
+        }
+
+        // leere Szene – das Spiel baut alles selbst (LumiGame startet automatisch)
+        static void EnsureScene()
+        {
+            if (!File.Exists(ScenePath))
+            {
+                var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                EditorSceneManager.SaveScene(scene, ScenePath);
+            }
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+        }
+
+        // ---------- 3. Level ----------
+        [MenuItem("Lumi/3. Level importieren")]
+        public static void ImportLevels() => ImportLevels(Environment.GetEnvironmentVariable("LUMI_ONLY"));
+
+        public static void ImportLevels(string only)
+        {
+            if (!Directory.Exists(ExportDir)) { Debug.LogError($"[Lumi] Export fehlt: {ExportDir} – im Repo zuerst 'npm run export:unreal' ausführen."); return; }
+            var filter = string.IsNullOrEmpty(only) ? null : new HashSet<string>(only.Split(',').Select(s => s.Trim()));
+            string res = Root + "/Resources";
+            Directory.CreateDirectory(res + "/Levels"); Directory.CreateDirectory(res + "/Models"); Directory.CreateDirectory(res + "/Data");
+            int n = 0;
+            AssetDatabase.StartAssetEditing();
+            try
+            {
+                foreach (var f in Directory.GetFiles(ExportDir, "*.glb"))
+                {
+                    string name = Path.GetFileNameWithoutExtension(f);
+                    string lvl = string.Join("_", name.Split('_').Take(2));
+                    if (filter != null && !filter.Contains(lvl)) continue;
+                    if (Copy(f, $"{res}/Levels/{name}.glb")) n++;
+                }
+                string models = Path.Combine(ExportDir, "Models");
+                if (Directory.Exists(models))
+                    foreach (var f in Directory.GetFiles(models, "*.glb")) if (Copy(f, $"{res}/Models/{Path.GetFileName(f)}")) n++;
+                if (Directory.Exists(DataDir))
+                    foreach (var f in Directory.GetFiles(DataDir, "W*.json"))
+                    {
+                        string lvl = Path.GetFileNameWithoutExtension(f);
+                        if (filter != null && !filter.Contains(lvl)) continue;
+                        if (Copy(f, $"{res}/Data/{Path.GetFileName(f)}")) n++;
+                    }
+            }
+            finally { AssetDatabase.StopAssetEditing(); }
+            Log($"{n} Dateien kopiert, Unity importiert sie jetzt (glTFast) …");
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            Log("Import fertig.");
+        }
+
+        static bool Copy(string from, string to)
+        {
+            if (File.Exists(to) && new FileInfo(to).Length == new FileInfo(from).Length && File.GetLastWriteTimeUtc(to) >= File.GetLastWriteTimeUtc(from)) return false;
+            File.Copy(from, to, true);
+            return true;
+        }
+
+        // ---------- 4. Build ----------
+        [MenuItem("Lumi/4. Windows-Build (Lumi.exe)")]
+        public static void BuildWindows()
+        {
+            EnsureScene();
+            string outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Build", "Windows"));
+            Directory.CreateDirectory(outDir);
+            var opts = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = Path.Combine(outDir, "Lumi.exe"),
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None,
+            };
+            var report = BuildPipeline.BuildPlayer(opts);
+            Log($"Build: {report.summary.result}, {report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalErrors} Fehler -> {opts.locationPathName}");
+            if (Application.isBatchMode && report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1);
+        }
+
+        // Batch: Grafik + Import + Build in einem Aufruf (-quit)
+        public static void BatchAll()
+        {
+            SetupGraphics();
+            ImportLevels();
+            if (Environment.GetEnvironmentVariable("LUMI_NOBUILD") != "1") BuildWindows();
+        }
+    }
+}

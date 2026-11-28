@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);UNITY_EDITOR;$(LumiDefines)</DefineConstants>
+    <NoWarn>CS0618;CS0649;CS0414</NoWarn>
+    <OutputPath>bin/$(Configuration)/editor</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../unity/LumiUnity/Assets/Lumi/Scripts/*.cs" />
+    <Compile Include="../../unity/LumiUnity/Assets/Lumi/Editor/*.cs" />
+    <Compile Include="HdrpApi.cs" />
+    <Reference Include="UnityEngine"><HintPath>$(UnityRef)/UnityEngine.dll</HintPath></Reference>
+    <Reference Include="UnityEditor"><HintPath>$(UnityRef)/UnityEditor.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

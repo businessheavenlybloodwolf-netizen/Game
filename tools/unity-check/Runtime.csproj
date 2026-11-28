@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);$(LumiDefines)</DefineConstants>
+    <NoWarn>CS0618;CS0649;CS0414</NoWarn>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <OutputPath>bin/$(Configuration)/runtime</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../unity/LumiUnity/Assets/Lumi/Scripts/*.cs" />
+    <Compile Include="HdrpApi.cs" />
+    <Reference Include="UnityEngine"><HintPath>$(UnityRef)/UnityEngine.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
