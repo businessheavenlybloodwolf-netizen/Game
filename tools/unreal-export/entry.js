@@ -217,18 +217,18 @@ function levelData(g, L, w, i) {
       sunDir: th.sunDir || [0.5, 0.8, 0.3], sunColor: hex(th.sunLight || 0xfff1d6), sunI: th.sunI ?? 2.6, hemiSky: hex(th.hemiSky), hemiGround: hex(th.hemiGround), hemiI: th.hemiI ?? 1.6 },
     spawn: { ...L.spawnPoint },
     checkpoints: L.checkpoints.map((c) => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw })),
-    sparks: L.sparks.map((s) => vec(s.pos)),
-    hearts: L.hearts.map((h) => vec(h.pos)),
-    moons: L.moonstones.map((m) => ({ id: m.id, pos: vec(m.pos) })),
+    sparks: L.sparks.map((s) => vec({ x: s.pos.x, y: s.base ?? s.pos.y, z: s.pos.z })),
+    hearts: L.hearts.map((h) => vec({ x: h.pos.x, y: h.base ?? h.pos.y, z: h.pos.z })),
+    moons: L.moonstones.map((m) => ({ id: m.id, pos: vec({ x: m.pos.x, y: m.base ?? m.pos.y, z: m.pos.z }) })),
     goal: L.goal ? vec(L.goal.pos) : null,
-    key: L.keyItem ? vec(L.keyItem.pos) : null,
+    key: L.keyItem ? vec({ x: L.keyItem.pos.x, y: L.keyItem.base ?? L.keyItem.pos.y, z: L.keyItem.pos.z }) : null,
     pipes: L.portals.filter((p) => p.pipe).map((p) => ({ x: p.x, y: p.y, z: p.z, top: p.top, target: p.target, name: p.name, locked: !!p.locked })),
     gates: L.portals.filter((p) => !p.pipe).map((p) => ({ x: p.x, y: p.y, z: p.z, target: p.target, name: p.name, locked: !!p.locked })),
     ship: (L.interactables.find((it) => it.kind === 'ship') || null) && vec(L.interactables.find((it) => it.kind === 'ship').mesh.position),
     npcs: L.interactables.filter((it) => it.kind !== 'portal' && it.kind !== 'ship').map((it) => ({ kind: it.kind, x: it.x, y: it.y, z: it.z, quest: it.quest ?? null })),
     quests: L.quests ? L.quests.list.map((q) => ({ i: q.i, type: q.type, name: q.name, o: JSON.parse(JSON.stringify(q.o, (k, v) => (k === 'arena' ? undefined : v))) })) : [],
     enemies: L.enemies.map((e) => ({ type: e.type, pos: vec(e.home), range: e.range, axis: e.axis, speed: e.speed, chase: !!e.chase })),
-    movers: L.movers.map((m) => ({ shape: m.col.type === 'cyl' ? 'cyl' : 'box', r: m.col.r || 0, w: m.col.type === 'box' ? r3(m.col.maxX - m.col.minX) : 0, d: m.col.type === 'box' ? r3(m.col.maxZ - m.col.minZ) : 0, h: r3(m.col.maxY - m.col.minY), from: vec(m.from), to: vec(m.to), period: m.period, phase: m.phase, circle: m.circle })),
+    movers: L.movers.map((m) => ({ shape: m.col.type === 'cyl' ? 'cyl' : 'box', r: m.col.r || 0, w: m.col.type === 'box' ? r3(m.col.maxX - m.col.minX) : 0, d: m.col.type === 'box' ? r3(m.col.maxZ - m.col.minZ) : 0, h: r3(m.col.maxY - m.col.minY), from: vec(m.from), to: vec(m.to), period: m.period, phase: r3(m.phase - (L.time || 0)), circle: m.circle })),
     crumbles: L.crumbles.map((c) => ({ shape: c.col.type, pos: vec(c.home), r: c.col.r || 0, w: c.col.type === 'box' ? r3(c.col.maxX - c.col.minX) : 0, d: c.col.type === 'box' ? r3(c.col.maxZ - c.col.minZ) : 0 })),
     blinks: L.blinks.map((b) => ({ pos: vec(b.mesh.position), r: b.col.r, group: b.group, period: b.period })),
     ghosts: L.ghosts.map((b) => ({ x: b.x, y: b.y, z: b.z, r: b.col.r })),
@@ -251,6 +251,8 @@ window.__lumiExport = async (w, i) => {
   const g = window.__lumi;
   g.loadLevel(w, i);
   const L = g.level;
+  // Spieldaten sofort nach dem Laden erfassen – während des (asynchronen) glTF-Exports läuft das Spiel weiter
+  const json = JSON.stringify(levelData(g, L, w, i));
   const scene = buildExportScene(L);
   const glb = toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
   // Gegner-Typen dieses Levels (mit Welt-Tönung) und der Boss als eigene Modelle
@@ -280,7 +282,7 @@ window.__lumiExport = async (w, i) => {
     models.Boss = await modelGlb(m, 'Boss');
     m.position.copy(keep[0]); m.rotation.copy(keep[1]); m.scale.copy(keep[2]);
   }
-  return { glb, json: JSON.stringify(levelData(g, L, w, i)), models, meshes: scene.userData.parts, materials: scene.userData.materials };
+  return { glb, json, models, meshes: scene.userData.parts, materials: scene.userData.materials };
 };
 
 // Allgemeine Modelle (einmal für alle Level)
