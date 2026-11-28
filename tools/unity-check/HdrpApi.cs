@@ -3,6 +3,7 @@
 using System;
 using UnityEngine;
 
+#if LUMI_HDRP // ohne HDRP gibt es auch die Core-RP-Typen nicht
 namespace UnityEngine.Rendering
 {
     public delegate float PerformDynamicRes();
@@ -67,3 +68,4 @@ namespace UnityEngine.Rendering.HighDefinition
     public class ScreenSpaceReflection : VolumeComponentWithQuality { public BoolParameter enabled; public RayCastingModeParameter tracing; }
     public sealed class ScreenSpaceAmbientOcclusion : VolumeComponentWithQuality { public BoolParameter rayTracing; public ClampedFloatParameter intensity; }
 }
+#endif

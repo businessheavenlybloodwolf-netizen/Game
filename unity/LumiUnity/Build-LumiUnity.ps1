@@ -97,14 +97,14 @@ if (-not $SkipExport -and -not (Test-Path (Join-Path $Repo "unreal\LumiUE\Import
 # --- 4. Pakete (HDRP, glTFast) ---
 Step "4/5  Pakete installieren (HDRP, glTFast) – der erste Start dauert"
 $log = Join-Path $Project "Logs"; New-Item -ItemType Directory -Force $log | Out-Null
-$p = Start-Process $Unity -ArgumentList @("-batchmode", "-projectPath", "`"$Project`"", "-executeMethod", "Lumi.EditorTools.LumiSetup.BatchPackages", "-logFile", "`"$log\1-pakete.log`"") -Wait -PassThru
+$p = Start-Process $Unity -ArgumentList @("-batchmode", "-projectPath", "`"$Project`"", "-executeMethod", "Lumi.EditorTools.LumiSetup.BatchPackages", "-logFile", "`"$log\1-pakete.log`"") -PassThru; $null = $p.Handle; $p.WaitForExit()
 if ($p.ExitCode -ne 0) { throw "Paket-Installation fehlgeschlagen (Log: Logs\1-pakete.log)" }
 
 # --- 5. Grafik + Import + Build ---
 Step "5/5  HDRP/DLSS einrichten, Level importieren$(if (-not $NoBuild) {', Lumi.exe bauen'})"
 $env:LUMI_ONLY = $Only
 $env:LUMI_NOBUILD = $(if ($NoBuild) { "1" } else { "0" })
-$p = Start-Process $Unity -ArgumentList @("-batchmode", "-quit", "-projectPath", "`"$Project`"", "-executeMethod", "Lumi.EditorTools.LumiSetup.BatchAll", "-logFile", "`"$log\2-build.log`"") -Wait -PassThru
+$p = Start-Process $Unity -ArgumentList @("-batchmode", "-quit", "-projectPath", "`"$Project`"", "-executeMethod", "Lumi.EditorTools.LumiSetup.BatchAll", "-logFile", "`"$log\2-build.log`"") -PassThru; $null = $p.Handle; $p.WaitForExit()
 if ($p.ExitCode -ne 0) { throw "Einrichten/Build fehlgeschlagen (Log: Logs\2-build.log)" }
 
 Write-Host ""

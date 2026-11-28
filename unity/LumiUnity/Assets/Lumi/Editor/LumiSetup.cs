@@ -62,7 +62,26 @@ namespace Lumi.EditorTools
         }
 
         // Batch: -executeMethod Lumi.EditorTools.LumiSetup.BatchPackages (ohne -quit, beendet sich selbst)
-        public static void BatchPackages() { exitWhenDone = true; InstallPackages(); }
+        const string BatchKey = "Lumi.BatchPackages";
+        public static void BatchPackages() { SessionState.SetBool(BatchKey, true); exitWhenDone = true; InstallPackages(); }
+
+        // Ein neues Paket (HDRP) lädt den Script-Code neu: dabei gehen Warteschlange und update-Handler verloren.
+        // Darum nach jedem Neuladen weitermachen, bis alle Pakete im Manifest stehen, und dann Unity beenden.
+        [InitializeOnLoadMethod]
+        static void ResumeBatchPackages()
+        {
+            if (!Application.isBatchMode || !SessionState.GetBool(BatchKey, false)) return;
+            EditorApplication.delayCall += () =>
+            {
+                string manifest = File.ReadAllText(Path.Combine(Application.dataPath, "..", "Packages", "manifest.json"));
+                if (Packages.All(p => manifest.Contains("\"" + p + "\"")))
+                {
+                    Log("Pakete fertig (nach Neuladen).");
+                    EditorApplication.Exit(0);
+                }
+                else { exitWhenDone = true; InstallPackages(); }
+            };
+        }
 
         // ---------- 2. Grafik ----------
         [MenuItem("Lumi/2. Grafik einrichten (HDRP, DLSS, DX12/Vulkan)")]

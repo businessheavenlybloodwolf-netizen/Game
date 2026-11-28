@@ -17,8 +17,8 @@ namespace Lumi
         public static Upscaler Mode = Upscaler.Auto;
         public static bool RayTracing = true;
         static float percent = 100f;
-        static bool scalerSet;
 #if LUMI_HDRP
+        static bool scalerSet;
         static GlobalIllumination gi;
         static ScreenSpaceReflection ssr;
         static ScreenSpaceAmbientOcclusion ao;
@@ -81,12 +81,13 @@ namespace Lumi
             percent = RenderPercent(Mode, outH);
             bool dlss = DlssAvailable;
             bool wantsNvidia = Mode == Upscaler.Auto || Mode == Upscaler.DLAA || Mode == Upscaler.DLSSQuality || Mode == Upscaler.DLSSBalanced || Mode == Upscaler.DLSSPerformance;
+#if LUMI_HDRP
+            // DynamicResolutionHandler gehört zum Core-RP-Paket: erst verfügbar, wenn HDRP installiert ist
             if (!scalerSet)
             {
                 DynamicResolutionHandler.SetDynamicResScaler(() => percent, DynamicResScalePolicyType.ReturnsPercentage);
                 scalerSet = true;
             }
-#if LUMI_HDRP
             var hd = cam.GetComponent<HDAdditionalCameraData>();
             if (!hd) hd = cam.gameObject.AddComponent<HDAdditionalCameraData>();
             hd.antialiasing = HDAdditionalCameraData.AntialiasingMode.TemporalAntialiasing;
