@@ -4,6 +4,7 @@
       powershell -ExecutionPolicy Bypass -File .\Build-LumiUnity.ps1
   Optionen:
       -UnityVersion 6000.0.58f1   bestimmte Unity-6-Version (Standard: installierte, sonst neueste 6000.x vom Hub)
+      -EditorRoot E:\Unity\Editor  Unity-Editoren auf ein anderes Laufwerk installieren (wenig Platz auf C:)
       -Only "W0_Reich,W0_0"        nur diese Level importieren (schneller Test)
       -SkipExport                  Export aus dem Web-Spiel überspringen
       -NoBuild                     nur einrichten + importieren, keine .exe
@@ -11,6 +12,7 @@
 #>
 param(
   [string]$UnityVersion = "",
+  [string]$EditorRoot = "C:\Program Files\Unity\Hub\Editor",
   [string]$Only = "",
   [switch]$SkipExport,
   [switch]$NoBuild
@@ -30,7 +32,10 @@ if (-not (Test-Path $Hub)) {
 
 # --- 2. Unity-Editor (Unity 6) ---
 Step "2/5  Unity 6 Editor"
-$EditorRoot = "C:\Program Files\Unity\Hub\Editor"
+if ($EditorRoot -ne "C:\Program Files\Unity\Hub\Editor") {
+  New-Item -ItemType Directory -Force $EditorRoot | Out-Null
+  & $Hub -- --headless install-path --set $EditorRoot | Out-Null
+}
 if (-not $UnityVersion) {
   $installed = Get-ChildItem $EditorRoot -Directory -Filter "6000.*" -ErrorAction SilentlyContinue | Sort-Object { [version](($_.Name -replace '[a-z].*$', '')) } -Descending
   if ($installed) { $UnityVersion = $installed[0].Name }
