@@ -39,7 +39,12 @@ namespace Lumi.EditorTools
         public static void InstallPackages()
         {
             pkgQueue.Clear(); pkgFailed = false;
-            foreach (var p in Packages) pkgQueue.Enqueue(p);
+            // schon vorhandene überspringen: eingebettete (Packages/<name>, z. B. glTFast mit Raytracing-Korrektur) oder im Manifest
+            string pkgDir = Path.Combine(Application.dataPath, "..", "Packages");
+            string manifest = File.ReadAllText(Path.Combine(pkgDir, "manifest.json"));
+            foreach (var p in Packages)
+                if (!Directory.Exists(Path.Combine(pkgDir, p)) && !manifest.Contains("\"" + p + "\"")) pkgQueue.Enqueue(p);
+                else Log("Schon vorhanden: " + p);
             pkgReq = null;
             EditorApplication.update += WaitPackages;
             Log("Pakete werden installiert …");
@@ -145,6 +150,15 @@ namespace Lumi.EditorTools
             int cur = QualitySettings.GetQualityLevel();
             for (int i = 0; i < QualitySettings.names.Length; i++) { QualitySettings.SetQualityLevel(i, false); QualitySettings.renderPipeline = asset; }
             QualitySettings.SetQualityLevel(cur, false);
+            // Material für die Formen, die das Spiel selbst erzeugt (CreatePrimitive hat sonst im Build kein HDRP-Material → pink)
+            Directory.CreateDirectory(Root + "/Resources");
+            string litPath = Root + "/Resources/LumiLit.mat";
+            if (!AssetDatabase.LoadAssetAtPath<Material>(litPath))
+            {
+                var lit = new Material(Shader.Find("HDRP/Lit"));
+                HDMaterial.ValidateMaterial(lit);
+                AssetDatabase.CreateAsset(lit, litPath);
+            }
             Log("HDRP eingerichtet: Raytracing, SSGI, SSR, volumetrischer Nebel, dynamische Auflösung mit DLSS/FSR 2/STP.");
 #else
             Log("HDRP ist noch nicht installiert – zuerst 'Lumi > 1. Pakete installieren', danach dieses Menü erneut.");

@@ -22,7 +22,15 @@ namespace Lumi
         static GlobalIllumination gi;
         static ScreenSpaceReflection ssr;
         static ScreenSpaceAmbientOcclusion ao;
+        static Fog fogComp;
 #endif
+
+        public static void DiagFogOff()
+        {
+#if LUMI_HDRP
+            if (fogComp) fogComp.enabled.Override(false);
+#endif
+        }
 
         public static bool DlssAvailable
         {
@@ -110,7 +118,7 @@ namespace Lumi
             ApplyRayTracing();
         }
 
-        public static void BuildVolume(Transform parent, Color fog, float fogFar)
+        public static void BuildVolume(Transform parent, Color fog, float fogFar, Color skyTop, Color skyHorizon, Color skyBottom)
         {
 #if LUMI_HDRP
             var go = new GameObject("Grafik-Volume");
@@ -120,25 +128,40 @@ namespace Lumi
             var prof = ScriptableObject.CreateInstance<VolumeProfile>();
             vol.sharedProfile = prof;
 
-            var env = prof.Add<VisualEnvironment>(true);
-            env.skyType.Override((int)SkyType.PhysicallyBased);
+            // Add<T>(false): nur die ausdrücklich gesetzten Werte überschreiben (Add<T>(true) setzte alle Werte auf
+            // Code-Standardwerte). Himmel: Farbverlauf mit den Farben des Web-Spiels (theme.skyTop/Horizon/Bottom).
+            var env = prof.Add<VisualEnvironment>(false);
+            env.skyType.Override((int)SkyType.Gradient);
             env.skyAmbientMode.Override(SkyAmbientMode.Dynamic);
-            prof.Add<PhysicallyBasedSky>(true);
+            var sky = prof.Add<GradientSky>(false);
+            sky.top.Override(skyTop.linear);
+            sky.middle.Override(skyHorizon.linear);
+            sky.bottom.Override(skyBottom.linear);
+            sky.gradientDiffusion.Override(1.2f);
+            // Helligkeit passend zur Sonne (100 000 lx): Himmel liefert 20 000 lx – sonst wäre er neben der Sonne schwarz
+            sky.skyIntensityMode.Override(SkyIntensityMode.Lux);
+            sky.desiredLuxValue.Override(20000f);
 
-            var f = prof.Add<Fog>(true);
+            var f = prof.Add<Fog>(false);
+            fogComp = f;
             f.enabled.Override(true);
-            f.colorMode.Override(FogColorMode.ConstantColor);
-            f.color.Override(fog);
+            // Himmelsfarbe statt fester Farbe: eine feste Farbe ist bei Sonnen-Belichtung (100 000 lx) fast schwarz
+            // und färbte Himmel und Ferne schwarz. Die Theme-Farbe tönt den Nebel über die Albedo.
+            f.colorMode.Override(FogColorMode.SkyColor);
             f.albedo.Override(fog);
             f.meanFreePath.Override(Mathf.Max(30f, fogFar * 0.9f));
             f.maximumHeight.Override(60f);
             f.enableVolumetricFog.Override(true);
 
-            gi = prof.Add<GlobalIllumination>(true);
+            // keine Bewegungsunschärfe (HDRP-Standardprofil hat sie an; das Web-Spiel nicht – verschmiert beim Kameradrehen)
+            var mb = prof.Add<MotionBlur>(false);
+            mb.intensity.Override(0f);
+
+            gi = prof.Add<GlobalIllumination>(false);
             gi.enable.Override(true);
-            ssr = prof.Add<ScreenSpaceReflection>(true);
+            ssr = prof.Add<ScreenSpaceReflection>(false);
             ssr.enabled.Override(true);
-            ao = prof.Add<ScreenSpaceAmbientOcclusion>(true);
+            ao = prof.Add<ScreenSpaceAmbientOcclusion>(false);
             ao.intensity.Override(0.8f);
             ApplyRayTracing();
 #endif
@@ -152,6 +175,30 @@ namespace Lumi
             if (gi) gi.tracing.Override(mode);
             if (ssr) ssr.tracing.Override(mode);
             if (ao) ao.rayTracing.Override(rt);
+#endif
+        }
+
+        // Diagnose: was der Volume-Stack für die Kamera tatsächlich ergibt
+        public static string DiagStack(Camera cam)
+        {
+#if LUMI_HDRP
+            // HDRP rechnet pro Kamera mit eigenem Stack (VolumeManager.instance.stack ist nur der Standard-Stack)
+            var st = cam ? HDCamera.GetOrCreate(cam).volumeStack : VolumeManager.instance.stack;
+            if (st == null) return "kein Volume-Stack für die Kamera";
+            var ve = st.GetComponent<VisualEnvironment>();
+            var fg = st.GetComponent<Fog>();
+            var ex = st.GetComponent<Exposure>();
+            var gi2 = st.GetComponent<GlobalIllumination>();
+            var hd = cam ? cam.GetComponent<HDAdditionalCameraData>() : null;
+            var hdrp = GraphicsSettings.currentRenderPipeline as HDRenderPipelineAsset;
+            string s = $"skyType={ve.skyType.value} skyAmbient={ve.skyAmbientMode.value} fog={fg.enabled.value}/{fg.colorMode.value} volFog={fg.enableVolumetricFog.value} mfp={fg.meanFreePath.value}";
+            s += $" exposure={ex.mode.value} fixed={ex.fixedExposure.value} gi={gi2.enable.value}/{gi2.tracing.value}";
+            s += $" clear={(hd ? hd.clearColorMode.ToString() : "-")} volMask={(hd ? hd.volumeLayerMask.value : -1)}";
+            s += $" pipeline={(hdrp ? hdrp.name : "KEIN HDRP")} rtSupport={SystemInfo.supportsRayTracing}";
+            s += $" rtAsset={(hdrp ? hdrp.currentPlatformRenderPipelineSettings.supportRayTracing : false)} volumes={UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None).Length}";
+            return s;
+#else
+            return "ohne HDRP";
 #endif
         }
 

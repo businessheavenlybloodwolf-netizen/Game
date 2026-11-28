@@ -21,8 +21,15 @@ Die Welten kommen 1:1 aus dem Web-Spiel. Das ist derselbe Export wie für Unreal
 - **Getestet:**
   - Der JSON-Leser liest alle 64 Level-Dateien korrekt.
   - Die Achsen-Umrechnung stimmt mit glTFast überein (glTFast spiegelt X genauso).
-- **Noch nie in Unity gestartet**, weil es hier kein Unity und kein Windows gibt. Was in Unity selbst passiert
-  (Import, Aussehen, Spielgefühl, Build), zeigt sich erst auf deinem PC.
+- **In Unity 6.0 LTS (6000.0.85f2) gebaut und gestartet** (Windows 11, RTX 5070, DirectX 12): Pakete, HDRP-Einrichtung,
+  Import aller 64 Level und `Lumi.exe` laufen durch, **0 Fehler** im Build. Im Spiel geprüft (Screenshots): Himmel,
+  Nebel, Anzeige, Raytracing-GI aktiv. Spielgefühl (Springen, Kamera, Levelwechsel) ist noch nicht durchgespielt.
+- **Nehmen: Unity 6.0 LTS (6000.0.x).** Neuere 6.x-Reihen sind nicht geprüft.
+- **glTFast liegt eingebettet** in `Packages/com.unity.cloud.gltfast` (6.21.0) mit einer Korrektur in
+  `Runtime/Shader/Includes/Normal.cginc`: `tex2D()` → `SAMPLE_TEXTURE2D()`, sonst lassen sich die Raytracing-Pässe
+  der glTF-Materialien nicht kompilieren („Opcode Sample not valid in shader model lib_6_3(closesthit)“).
+- **Diagnose:** `Lumi.exe -lumi-diag bild.png` macht nach 8 s Screenshots (normal, Himmel, ohne Nebel), schreibt die
+  wirksamen Grafikwerte (Himmel, Nebel, Belichtung, Raytracing, Sonne) ins Log und beendet sich.
 
 ## Einrichten (ein Befehl)
 
@@ -46,6 +53,11 @@ Schneller Test mit zwei Leveln: `.\Build-LumiUnity.ps1 -Only "W0_Reich,W0_0" -No
 Alles geht auch von Hand über das Menü **Lumi** im Editor (Schritte 1–4).
 
 Voraussetzungen: Windows 10/11, **Node.js 20+**, **Git**, ca. **30 GB** frei. Für DLSS eine **NVIDIA RTX**-Karte.
+
+**Unity Hub 4 (Microsoft Store/winget)** hat keine Kommandozeile mehr: Unity 6.0 LTS dann im Hub per Klick installieren
+(Installs → Editor installieren → Unity 6.0 LTS, Modul „Windows Build Support“). Wenig Platz auf C:? Im Hub unter
+Einstellungen → Installs *beide* Orte (Installation **und** Downloads) auf ein anderes Laufwerk legen – der Installer
+wird vor dem Start in den Download-Ordner kopiert. Dann z. B. `.\Build-LumiUnity.ps1 -EditorRoot E:\`.
 
 ## Steuerung
 

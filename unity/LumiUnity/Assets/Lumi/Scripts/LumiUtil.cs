@@ -38,9 +38,13 @@ namespace Lumi
         public static Color Col(Dictionary<string, object> o, string k, Color def) => ColorUtility.TryParseHtmlString(Str(o, k), out var c) ? c : def;
 
         // ---------- Formen (Platzhalter, falls kein importiertes Modell da ist) ----------
+        static Material litBase;
         public static GameObject Shape(PrimitiveType type, Transform parent, Vector3 localPos, Vector3 size, Color color, bool collider = false)
         {
             var g = GameObject.CreatePrimitive(type);
+            // CreatePrimitive bringt Unitys Built-in-Material mit – in HDRP-Builds pink. Darum das HDRP-Lit-Material aus Resources.
+            if (litBase == null) litBase = Resources.Load<Material>("LumiLit");
+            if (litBase != null) g.GetComponent<Renderer>().sharedMaterial = litBase;
             g.transform.SetParent(parent, false);
             g.transform.localPosition = localPos;
             // Unity-Zylinder sind 2 m hoch (Radius 0,5) – size ist immer die echte Größe in Metern
@@ -64,7 +68,12 @@ namespace Lumi
                 var m = r.material; // Instanz
                 m.color = c;
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);        // HDRP/Lit
-                if (emissive > 0f && m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", c * emissive);
+                if (emissive > 0f && m.HasProperty("_EmissiveColor"))
+                {
+                    m.SetColor("_EmissiveColor", c * emissive);
+                    // HDRP: Leuchten nicht mit der (Sonnenlicht-)Belichtung abdunkeln – leuchtet wie im Web-Spiel
+                    if (m.HasProperty("_EmissiveExposureWeight")) m.SetFloat("_EmissiveExposureWeight", 0f);
+                }
             }
         }
 

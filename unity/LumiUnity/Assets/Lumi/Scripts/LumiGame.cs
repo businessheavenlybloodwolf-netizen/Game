@@ -1,5 +1,6 @@
 // Spielregeln + Level-Bauer. Startet von selbst (keine Szene nötig), liest Resources/Data/<Level>.json
 // (aus dem Web-Spiel exportiert), stellt die importierte Szenerie (Resources/Levels/<Level>) auf und erzeugt alle Objekte.
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 #if LUMI_HDRP
@@ -67,7 +68,40 @@ namespace Lumi
             Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
         }
 
-        void Start() { Load(Mathf.Clamp(Save.lastWorld, 0, 7), -1, null); }
+        void Start()
+        {
+            Load(Mathf.Clamp(Save.lastWorld, 0, 7), -1, null);
+            // Diagnose:  Lumi.exe -lumi-diag <bild.png>  → nach 8 s Bildschirmfoto + Grafikwerte ins Log, dann beenden
+            var args = Environment.GetCommandLineArgs();
+            int di = Array.IndexOf(args, "-lumi-diag");
+            if (di >= 0) StartCoroutine(Diag(di + 1 < args.Length ? args[di + 1] : "lumi-diag.png"));
+        }
+
+        System.Collections.IEnumerator Diag(string png)
+        {
+            yield return new WaitForSecondsRealtime(8f);
+            ScreenCapture.CaptureScreenshot(png);
+            Debug.Log("[Lumi-Diag] " + LumiGraphics.Describe());
+            Debug.Log("[Lumi-Diag] " + LumiGraphics.DiagStack(cam));
+            foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (l.type == LightType.Directional) Debug.Log($"[Lumi-Diag] Sonne: richtung={l.transform.forward} intensität={l.intensity} einheit={l.lightUnit} farbe={l.color}");
+            if (cam) Debug.Log($"[Lumi-Diag] Kamera: pos={cam.transform.position} rot={cam.transform.eulerAngles}");
+            yield return new WaitForSecondsRealtime(1f); // Screenshot wird erst am Frame-Ende geschrieben
+            // Kamera fest 15° nach oben, damit der Himmel sicher im Bild ist
+            if (cam)
+            {
+                var lc = cam.GetComponent<LumiCamera>(); if (lc) lc.enabled = false;
+                cam.transform.rotation = Quaternion.Euler(-15f, cam.transform.eulerAngles.y, 0f);
+            }
+            yield return new WaitForSecondsRealtime(5f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-himmel.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            LumiGraphics.DiagFogOff();
+            yield return new WaitForSecondsRealtime(5f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-ohne-nebel.png"));
+            yield return new WaitForSecondsRealtime(1f);
+            Application.Quit();
+        }
 
         public int MoonsWorld => Save.MoonCount(World);
         public int BossReq => 5 + World;
@@ -113,6 +147,8 @@ namespace Lumi
 #if LUMI_HDRP
             sunGo.AddHDLight(LightType.Directional);
             sun = sunGo.GetComponent<Light>();
+            // Sonne in Lux (AddHDLight ließ "Lumen" stehen – damit war der Physically Based Sky fast schwarz)
+            sun.lightUnit = UnityEngine.Rendering.LightUnit.Lux;
             sun.intensity = 100000f * (float)U.Num(th, "sunI", 2.6) / 2.7f; // HDRP: Lux (echtes Sonnenlicht)
 #else
             sun = sunGo.AddComponent<Light>();
@@ -125,7 +161,8 @@ namespace Lumi
             Color fog = U.Col(th, "fog", new Color(1f, 0.9f, 0.95f));
             float far = (float)U.Num(th, "fogFar", 280);
 #if LUMI_HDRP
-            LumiGraphics.BuildVolume(level, fog, far);
+            LumiGraphics.BuildVolume(level, fog, far,
+                U.Col(th, "skyTop", new Color(0.29f, 0.66f, 0.96f)), U.Col(th, "skyHorizon", new Color(1f, 0.88f, 0.93f)), U.Col(th, "skyBottom", new Color(1f, 0.82f, 0.9f)));
 #else
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = fog;
             RenderSettings.fogStartDistance = (float)U.Num(th, "fogNear", 70); RenderSettings.fogEndDistance = far;
@@ -561,7 +598,8 @@ namespace Lumi
         void OnGUI()
         {
             float k = Screen.height / 1080f;
-            if (big == null) { big = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold }; mid = new GUIStyle(GUI.skin.label); small = new GUIStyle(GUI.skin.label); }
+            // ohne Umbruch: sonst bricht CalcSize-Text um und die zweite Zeile wird abgeschnitten ("Herzen 3 /")
+            if (big == null) { big = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = false }; mid = new GUIStyle(GUI.skin.label) { wordWrap = false }; small = new GUIStyle(GUI.skin.label) { wordWrap = false }; }
             big.fontSize = Mathf.RoundToInt(40 * k); mid.fontSize = Mathf.RoundToInt(28 * k); small.fontSize = Mathf.RoundToInt(22 * k);
 
             // Schilder über Röhren und Figuren
