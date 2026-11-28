@@ -1,0 +1,16 @@
+# Unreal – erzeugte Dateien
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+*.VC.db
+# Export aus dem Web-Spiel (groß, wird mit "npm run export:unreal" neu erzeugt)
+Import/
+# importierte Assets (entstehen im Editor aus Import/)
+Content/Lumi/Levels/
+Content/Lumi/Models/
+# Plugins von NVIDIA lädt jeder selbst herunter
+Plugins/DLSS/
+Plugins/Streamline*/

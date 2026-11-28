@@ -1,0 +1,322 @@
+[
+ {
+  "name": "W0_Reich",
+  "world": 0,
+  "level": -1
+ },
+ {
+  "name": "W0_0",
+  "world": 0,
+  "level": 0
+ },
+ {
+  "name": "W0_1",
+  "world": 0,
+  "level": 1
+ },
+ {
+  "name": "W0_2",
+  "world": 0,
+  "level": 2
+ },
+ {
+  "name": "W0_3",
+  "world": 0,
+  "level": 3
+ },
+ {
+  "name": "W0_4",
+  "world": 0,
+  "level": 4
+ },
+ {
+  "name": "W0_5",
+  "world": 0,
+  "level": 5
+ },
+ {
+  "name": "W0_6",
+  "world": 0,
+  "level": 6
+ },
+ {
+  "name": "W1_Reich",
+  "world": 1,
+  "level": -1
+ },
+ {
+  "name": "W1_0",
+  "world": 1,
+  "level": 0
+ },
+ {
+  "name": "W1_1",
+  "world": 1,
+  "level": 1
+ },
+ {
+  "name": "W1_2",
+  "world": 1,
+  "level": 2
+ },
+ {
+  "name": "W1_3",
+  "world": 1,
+  "level": 3
+ },
+ {
+  "name": "W1_4",
+  "world": 1,
+  "level": 4
+ },
+ {
+  "name": "W1_5",
+  "world": 1,
+  "level": 5
+ },
+ {
+  "name": "W1_6",
+  "world": 1,
+  "level": 6
+ },
+ {
+  "name": "W2_Reich",
+  "world": 2,
+  "level": -1
+ },
+ {
+  "name": "W2_0",
+  "world": 2,
+  "level": 0
+ },
+ {
+  "name": "W2_1",
+  "world": 2,
+  "level": 1
+ },
+ {
+  "name": "W2_2",
+  "world": 2,
+  "level": 2
+ },
+ {
+  "name": "W2_3",
+  "world": 2,
+  "level": 3
+ },
+ {
+  "name": "W2_4",
+  "world": 2,
+  "level": 4
+ },
+ {
+  "name": "W2_5",
+  "world": 2,
+  "level": 5
+ },
+ {
+  "name": "W2_6",
+  "world": 2,
+  "level": 6
+ },
+ {
+  "name": "W3_Reich",
+  "world": 3,
+  "level": -1
+ },
+ {
+  "name": "W3_0",
+  "world": 3,
+  "level": 0
+ },
+ {
+  "name": "W3_1",
+  "world": 3,
+  "level": 1
+ },
+ {
+  "name": "W3_2",
+  "world": 3,
+  "level": 2
+ },
+ {
+  "name": "W3_3",
+  "world": 3,
+  "level": 3
+ },
+ {
+  "name": "W3_4",
+  "world": 3,
+  "level": 4
+ },
+ {
+  "name": "W3_5",
+  "world": 3,
+  "level": 5
+ },
+ {
+  "name": "W3_6",
+  "world": 3,
+  "level": 6
+ },
+ {
+  "name": "W4_Reich",
+  "world": 4,
+  "level": -1
+ },
+ {
+  "name": "W4_0",
+  "world": 4,
+  "level": 0
+ },
+ {
+  "name": "W4_1",
+  "world": 4,
+  "level": 1
+ },
+ {
+  "name": "W4_2",
+  "world": 4,
+  "level": 2
+ },
+ {
+  "name": "W4_3",
+  "world": 4,
+  "level": 3
+ },
+ {
+  "name": "W4_4",
+  "world": 4,
+  "level": 4
+ },
+ {
+  "name": "W4_5",
+  "world": 4,
+  "level": 5
+ },
+ {
+  "name": "W4_6",
+  "world": 4,
+  "level": 6
+ },
+ {
+  "name": "W5_Reich",
+  "world": 5,
+  "level": -1
+ },
+ {
+  "name": "W5_0",
+  "world": 5,
+  "level": 0
+ },
+ {
+  "name": "W5_1",
+  "world": 5,
+  "level": 1
+ },
+ {
+  "name": "W5_2",
+  "world": 5,
+  "level": 2
+ },
+ {
+  "name": "W5_3",
+  "world": 5,
+  "level": 3
+ },
+ {
+  "name": "W5_4",
+  "world": 5,
+  "level": 4
+ },
+ {
+  "name": "W5_5",
+  "world": 5,
+  "level": 5
+ },
+ {
+  "name": "W5_6",
+  "world": 5,
+  "level": 6
+ },
+ {
+  "name": "W6_Reich",
+  "world": 6,
+  "level": -1
+ },
+ {
+  "name": "W6_0",
+  "world": 6,
+  "level": 0
+ },
+ {
+  "name": "W6_1",
+  "world": 6,
+  "level": 1
+ },
+ {
+  "name": "W6_2",
+  "world": 6,
+  "level": 2
+ },
+ {
+  "name": "W6_3",
+  "world": 6,
+  "level": 3
+ },
+ {
+  "name": "W6_4",
+  "world": 6,
+  "level": 4
+ },
+ {
+  "name": "W6_5",
+  "world": 6,
+  "level": 5
+ },
+ {
+  "name": "W6_6",
+  "world": 6,
+  "level": 6
+ },
+ {
+  "name": "W7_Reich",
+  "world": 7,
+  "level": -1
+ },
+ {
+  "name": "W7_0",
+  "world": 7,
+  "level": 0
+ },
+ {
+  "name": "W7_1",
+  "world": 7,
+  "level": 1
+ },
+ {
+  "name": "W7_2",
+  "world": 7,
+  "level": 2
+ },
+ {
+  "name": "W7_3",
+  "world": 7,
+  "level": 3
+ },
+ {
+  "name": "W7_4",
+  "world": 7,
+  "level": 4
+ },
+ {
+  "name": "W7_5",
+  "world": 7,
+  "level": 5
+ },
+ {
+  "name": "W7_6",
+  "world": 7,
+  "level": 6
+ }
+]

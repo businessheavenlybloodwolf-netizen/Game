@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.5",
+	"Category": "",
+	"Description": "Lumi – Unreal-Engine-5-Fassung (DirectX 12 / Vulkan)",
+	"Modules": [
+		{
+			"Name": "LumiUE",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"AdditionalDependencies": [ "Engine", "EnhancedInput" ]
+		}
+	],
+	"Plugins": [
+		{ "Name": "EnhancedInput", "Enabled": true },
+		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "EditorScriptingUtilities", "Enabled": true },
+		{ "Name": "DLSS", "Enabled": false, "MarketplaceURL": "https://developer.nvidia.com/rtx/dlss/get-started" },
+		{ "Name": "StreamlineCore", "Enabled": false },
+		{ "Name": "StreamlineDLSSG", "Enabled": false },
+		{ "Name": "StreamlineReflex", "Enabled": false }
+	],
+	"TargetPlatforms": [ "Windows" ]
+}

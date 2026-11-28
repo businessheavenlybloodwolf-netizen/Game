@@ -1,0 +1,293 @@
+// Export für Unreal Engine: startet das normale Spiel und stellt window.__lumiExport(w, i) bereit.
+// Liefert pro Level ein glTF (.glb) mit der unbewegten Szenerie und ein JSON mit allen Spieldaten.
+// Koordinaten bleiben im Spiel-System (Meter, Y oben); die Umrechnung nach Unreal (cm, Z oben) macht der C++-Lader.
+import '../../src/main.js';
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { TERRAIN_TEX } from '../../src/terrain.js';
+import * as M from '../../src/models.js';
+
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const vec = (v) => [r3(v.x), r3(v.y), r3(v.z)];
+const hex = (c) => (c === undefined || c === null ? null : '#' + new THREE.Color(c).getHexString());
+
+function collectDynamic(L) {
+  const s = new Set();
+  const addObj = (o) => { if (o) o.traverse((x) => s.add(x)); };
+  for (const m of L.movers) addObj(m.mesh);
+  for (const c of L.crumbles) addObj(c.mesh);
+  for (const b of L.blinks) addObj(b.mesh);
+  for (const g of L.ghosts) addObj(g.mesh);
+  for (const e of L.enemies) addObj(e.mesh);
+  for (const m of L.moonstones) addObj(m.mesh);
+  for (const p of L.pieces) addObj(p.mesh);
+  for (const h of L.hearts) addObj(h.mesh);
+  for (const c of L.checkpoints) addObj(c.mesh);
+  for (const it of L.interactables) if (it.kind !== 'portal' && it.kind !== 'ship') addObj(it.mesh);
+  for (const f of L.firebars) addObj(f.piv);
+  for (const gz of L.geysers) { addObj(gz.col); addObj(gz.base); }
+  for (const u of L.updrafts) { addObj(u.mesh); addObj(u.base); }
+  for (const c of L.crates) addObj(c.mesh);
+  for (const b of L.bouncers) addObj(b.mesh);
+  if (L.hazardMeshes) for (const h of L.hazardMeshes) addObj(h);
+  if (L.goal) { addObj(L.goal.mesh); addObj(L.goal.beam); }
+  if (L.keyItem) addObj(L.keyItem.mesh);
+  if (L.lost) addObj(L.lost.mesh);
+  if (L.sparkMesh) addObj(L.sparkMesh);
+  if (L.sky) addObj(L.sky);
+  if (L.boss) addObj(L.boss.mesh);
+  if (L.quests) { addObj(L.quests.beam); for (const q of L.quests.list) addObj(q.mark); }
+  if (L.rings) for (const r of L.rings.rings) addObj(r.mesh);
+  return s;
+}
+
+// Szenerie: alle unbewegten Meshes mit eingerechneter Welt-Transformation, pro Material zu EINEM Mesh zusammengefasst.
+// So landet in Unreal pro Level ein einziges Static Mesh (plus Gelände) im Ursprung – keine Transformationsfehler beim Import.
+function subGeometry(src, start, count, mw) {
+  const s = src.index ? src : src.clone().setIndex([...Array(src.attributes.position.count).keys()]);
+  const ix = s.index.array, used = new Map(), order = [];
+  const end = Math.min(ix.length, start + count);
+  for (let k = start; k < end; k++) if (!used.has(ix[k])) { used.set(ix[k], order.length); order.push(ix[k]); }
+  const P = s.attributes.position, N = s.attributes.normal, U = s.attributes.uv;
+  const pos = new Float32Array(order.length * 3), nor = new Float32Array(order.length * 3), uv = new Float32Array(order.length * 2);
+  order.forEach((v, j) => {
+    pos[j * 3] = P.getX(v); pos[j * 3 + 1] = P.getY(v); pos[j * 3 + 2] = P.getZ(v);
+    if (N) { nor[j * 3] = N.getX(v); nor[j * 3 + 1] = N.getY(v); nor[j * 3 + 2] = N.getZ(v); }
+    if (U) { uv[j * 2] = U.getX(v); uv[j * 2 + 1] = U.getY(v); }
+  });
+  const idx = new Uint32Array(end - start);
+  for (let k = start; k < end; k++) idx[k - start] = used.get(ix[k]);
+  if (mw.determinant() < 0) for (let k = 0; k + 2 < idx.length; k += 3) { const t = idx[k]; idx[k] = idx[k + 1]; idx[k + 1] = t; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  if (!N) g.computeVertexNormals();
+  g.applyMatrix4(mw);
+  return g;
+}
+
+function mergeAll(list) {
+  let nv = 0, ni = 0;
+  for (const g of list) { nv += g.attributes.position.count; ni += g.index.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint32Array(ni);
+  let ov = 0, oi = 0;
+  for (const g of list) {
+    pos.set(g.attributes.position.array, ov * 3); nor.set(g.attributes.normal.array, ov * 3); uv.set(g.attributes.uv.array, ov * 2);
+    const ix = g.index.array; for (let k = 0; k < ix.length; k++) idx[oi + k] = ix[k] + ov;
+    ov += g.attributes.position.count; oi += ix.length;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
+function exportMaterial(m) {
+  // nur Eigenschaften, die der glTF-Import von Unreal versteht
+  const o = new THREE.MeshStandardMaterial({
+    color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1), map: m.map || null, normalMap: m.normalMap || null,
+    roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, emissive: m.emissive ? m.emissive.clone() : new THREE.Color(0),
+    emissiveIntensity: m.emissiveIntensity ?? 1, emissiveMap: m.emissiveMap || null,
+    transparent: !!m.transparent && (m.opacity ?? 1) < 0.99, opacity: m.opacity ?? 1, side: m.side,
+  });
+  o.name = m.name || '';
+  return o;
+}
+
+// Sammelt alle sichtbaren Meshes unter root (ohne die in skip), rechnet sie mit inv·matrixWorld um und fasst pro Material zusammen.
+// chunk > 0: zusätzlich räumlich in Kacheln (chunk Meter) aufteilen → in Unreal mehrere Meshes (besseres Culling, Lumen-Distanzfelder, Nanite).
+function mergeObject(root, skip, inv, onTerrain, chunk = 0) {
+  const cells = new Map(); // Kachel → Map(Material → Teilgeometrien)
+  let parts = 0;
+  root.updateMatrixWorld(true);
+  const mw = new THREE.Matrix4(), c = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!o.isMesh || (skip && skip.has(o)) || o.isInstancedMesh) return;
+    for (let q = o; q && q !== root.parent; q = q.parent) if (!q.visible) return;
+    if (onTerrain && o.userData.terrain) { onTerrain(o); return; }
+    mw.multiplyMatrices(inv, o.matrixWorld);
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const groups = o.geometry.groups.length ? o.geometry.groups : [{ start: 0, count: o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count, materialIndex: 0 }];
+    for (const gr of groups) {
+      const mat = mats[gr.materialIndex ?? 0] || mats[0];
+      if (!mat || mat.visible === false) continue;
+      if (mat.type === 'ShaderMaterial' || mat.type === 'RawShaderMaterial') continue;
+      if (mat.transparent && mat.blending === THREE.AdditiveBlending) continue;
+      if (mat.side === THREE.BackSide) continue; // Toon-Umrisse (in Unreal: Post-Process statt Hülle)
+      const sg = subGeometry(o.geometry, gr.start, gr.count, mw);
+      let key = '0';
+      if (chunk > 0) { sg.computeBoundingBox(); sg.boundingBox.getCenter(c); key = Math.floor(c.x / chunk) + '_' + Math.floor(c.z / chunk); }
+      if (!cells.has(key)) cells.set(key, new Map());
+      const byMat = cells.get(key);
+      if (!byMat.has(mat)) byMat.set(mat, []);
+      byMat.get(mat).push(sg);
+      parts++;
+    }
+  });
+  const matCache = new Map();
+  const em = (m) => { if (!matCache.has(m)) { const e = exportMaterial(m); if (!e.name) e.name = 'Mat_' + matCache.size; matCache.set(m, e); } return matCache.get(m); };
+  const meshes = [];
+  for (const [key, byMat] of cells) {
+    const list = [], matList = [];
+    for (const [mat, geos] of byMat) { list.push(mergeAll(geos)); matList.push(em(mat)); }
+    const g = mergeAll(list);
+    let off = 0;
+    list.forEach((sg, k) => { g.addGroup(off, sg.index.count, k); off += sg.index.count; });
+    const m = new THREE.Mesh(g, matList); m.name = key; meshes.push(m);
+  }
+  return { meshes, parts, materials: matCache.size };
+}
+
+// Gelände in Kacheln zerlegen (Dreiecke nach Schwerpunkt), Vertex-Farben bleiben erhalten
+function chunkTerrain(geo, size) {
+  const P = geo.attributes.position, N = geo.attributes.normal, U = geo.attributes.uv, C = geo.attributes.color;
+  const ix = geo.index ? geo.index.array : [...Array(P.count).keys()];
+  const tris = new Map();
+  for (let t = 0; t < ix.length; t += 3) {
+    const cx = (P.getX(ix[t]) + P.getX(ix[t + 1]) + P.getX(ix[t + 2])) / 3, cz = (P.getZ(ix[t]) + P.getZ(ix[t + 1]) + P.getZ(ix[t + 2])) / 3;
+    const key = Math.floor(cx / size) + '_' + Math.floor(cz / size);
+    if (!tris.has(key)) tris.set(key, []);
+    tris.get(key).push(ix[t], ix[t + 1], ix[t + 2]);
+  }
+  const out = [];
+  for (const [key, list] of tris) {
+    const remap = new Map(), order = [];
+    for (const v of list) if (!remap.has(v)) { remap.set(v, order.length); order.push(v); }
+    const g = new THREE.BufferGeometry();
+    const copy = (A, n) => { const a = new Float32Array(order.length * n); order.forEach((v, j) => { for (let q = 0; q < n; q++) a[j * n + q] = A.array[v * A.itemSize + q]; }); return new THREE.BufferAttribute(a, n); };
+    g.setAttribute('position', copy(P, 3));
+    if (N) g.setAttribute('normal', copy(N, 3));
+    if (U) g.setAttribute('uv', copy(U, 2));
+    if (C) g.setAttribute('color', copy(C, C.itemSize));
+    g.setIndex(new THREE.BufferAttribute(Uint32Array.from(list, (v) => remap.get(v)), 1));
+    out.push({ key, geo: g });
+  }
+  return out;
+}
+
+function buildExportScene(L) {
+  const scene = new THREE.Scene();
+  const CH = 48;
+  const onTerrain = (o) => {
+    // Gelände: weltbezogene UVs statt triplanarem Shader, Vertex-Farben bleiben
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const p = geo.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let k = 0; k < p.count; k++) { uv[k * 2] = p.getX(k) / 4; uv[k * 2 + 1] = p.getZ(k) / 4; }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const top = L.T[(TERRAIN_TEX[L.worldDef.id] || TERRAIN_TEX.meadow)[0]];
+    const mat = new THREE.MeshStandardMaterial({ map: top || null, vertexColors: !!geo.attributes.color, roughness: 0.9 });
+    mat.name = 'Terrain';
+    for (const { key, geo: g } of chunkTerrain(geo, CH)) { const m = new THREE.Mesh(g, mat); m.name = 'Terrain_' + key; scene.add(m); }
+  };
+  const r = mergeObject(L.group, collectDynamic(L), new THREE.Matrix4(), onTerrain, CH);
+  for (const m of r.meshes) { m.name = 'Scenery_' + m.name; scene.add(m); }
+  scene.userData.parts = r.parts; scene.userData.materials = r.materials;
+  return scene;
+}
+
+// Einzelnes Modell (Gegner, Boss, Sammelobjekt …) im eigenen Koordinatensystem, Füße/Mitte im Ursprung wie im Spiel
+async function modelGlb(obj, name) {
+  const scene = new THREE.Scene();
+  obj.updateMatrixWorld(true);
+  const inv = obj.matrixWorld.clone().invert();
+  const r = mergeObject(obj, null, inv, null, 0);
+  if (!r.meshes.length) return null;
+  r.meshes[0].name = name; scene.add(r.meshes[0]);
+  return toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
+}
+
+function toBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
+  return btoa(bin);
+}
+
+function levelData(g, L, w, i) {
+  const th = L.def.theme;
+  const d = {
+    version: 1, world: w, index: i, kind: L.spec.kind, worldId: L.worldDef.id,
+    name: i < 0 ? g.t(`worlds.${w}.name`) : g.levelName(w, i),
+    music: L.worldDef.music, gravity: L.gravity,
+    theme: { skyTop: hex(th.skyTop), skyHorizon: hex(th.skyHorizon), skyBottom: hex(th.skyBottom), fog: hex(th.fog), fogNear: th.fogNear, fogFar: th.fogFar,
+      sunDir: th.sunDir || [0.5, 0.8, 0.3], sunColor: hex(th.sunLight || 0xfff1d6), sunI: th.sunI ?? 2.6, hemiSky: hex(th.hemiSky), hemiGround: hex(th.hemiGround), hemiI: th.hemiI ?? 1.6 },
+    spawn: { ...L.spawnPoint },
+    checkpoints: L.checkpoints.map((c) => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw })),
+    sparks: L.sparks.map((s) => vec(s.pos)),
+    hearts: L.hearts.map((h) => vec(h.pos)),
+    moons: L.moonstones.map((m) => ({ id: m.id, pos: vec(m.pos) })),
+    goal: L.goal ? vec(L.goal.pos) : null,
+    key: L.keyItem ? vec(L.keyItem.pos) : null,
+    pipes: L.portals.filter((p) => p.pipe).map((p) => ({ x: p.x, y: p.y, z: p.z, top: p.top, target: p.target, name: p.name, locked: !!p.locked })),
+    gates: L.portals.filter((p) => !p.pipe).map((p) => ({ x: p.x, y: p.y, z: p.z, target: p.target, name: p.name, locked: !!p.locked })),
+    ship: (L.interactables.find((it) => it.kind === 'ship') || null) && vec(L.interactables.find((it) => it.kind === 'ship').mesh.position),
+    npcs: L.interactables.filter((it) => it.kind !== 'portal' && it.kind !== 'ship').map((it) => ({ kind: it.kind, x: it.x, y: it.y, z: it.z, quest: it.quest ?? null })),
+    quests: L.quests ? L.quests.list.map((q) => ({ i: q.i, type: q.type, name: q.name, o: JSON.parse(JSON.stringify(q.o, (k, v) => (k === 'arena' ? undefined : v))) })) : [],
+    enemies: L.enemies.map((e) => ({ type: e.type, pos: vec(e.home), range: e.range, axis: e.axis, speed: e.speed, chase: !!e.chase })),
+    movers: L.movers.map((m) => ({ shape: m.col.type === 'cyl' ? 'cyl' : 'box', r: m.col.r || 0, w: m.col.type === 'box' ? r3(m.col.maxX - m.col.minX) : 0, d: m.col.type === 'box' ? r3(m.col.maxZ - m.col.minZ) : 0, h: r3(m.col.maxY - m.col.minY), from: vec(m.from), to: vec(m.to), period: m.period, phase: m.phase, circle: m.circle })),
+    crumbles: L.crumbles.map((c) => ({ shape: c.col.type, pos: vec(c.home), r: c.col.r || 0, w: c.col.type === 'box' ? r3(c.col.maxX - c.col.minX) : 0, d: c.col.type === 'box' ? r3(c.col.maxZ - c.col.minZ) : 0 })),
+    blinks: L.blinks.map((b) => ({ pos: vec(b.mesh.position), r: b.col.r, group: b.group, period: b.period })),
+    ghosts: L.ghosts.map((b) => ({ x: b.x, y: b.y, z: b.z, r: b.col.r })),
+    bouncers: L.bouncers.map((b) => ({ x: b.col.x, y: b.col.minY, z: b.col.z, strength: b.col.bounce })),
+    updrafts: L.updrafts.map((u) => ({ x: u.x, z: u.z, r: u.r, y0: u.y0, y1: u.y1, strength: u.strength })),
+    geysers: L.geysers.map((gz) => ({ x: gz.x, z: gz.z, top: gz.top, phase: gz.phase, period: gz.period })),
+    firebars: L.firebars.map((f) => ({ pos: vec(f.piv.position), len: f.len, speed: f.speed, balls: f.balls.length })),
+    crates: L.crates.map((c) => ({ pos: vec(c.mesh.position), sparks: c.sparks, moon: c.moonId || null })),
+    poundSpots: L.poundSpots.map((p) => ({ x: p.x, y: p.y, z: p.z, id: p.id })),
+    hazards: L.terrain ? L.terrain.hazards.map((h) => ({ level: h.level, minX: h.minX, maxX: h.maxX, minZ: h.minZ, maxZ: h.maxZ })) : [],
+    hazardStyle: L.worldDef.id,
+    bound: L.terrain ? L.terrain.bound : null,
+    killY: L.killY > -1e5 ? L.killY : null,
+    boss: L.boss ? { type: L.boss.cfg.type, center: vec(L.boss.center), arenaR: L.boss.arenaR, hp: L.boss.maxHp } : null,
+  };
+  return d;
+}
+
+window.__lumiExport = async (w, i) => {
+  const g = window.__lumi;
+  g.loadLevel(w, i);
+  const L = g.level;
+  const scene = buildExportScene(L);
+  const glb = toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
+  // Gegner-Typen dieses Levels (mit Welt-Tönung) und der Boss als eigene Modelle
+  const models = {};
+  for (const e of L.enemies) {
+    if (models['Enemy_' + e.type]) continue;
+    const m = e.mesh, keep = [m.position.clone(), m.rotation.clone(), m.visible];
+    m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.visible = true;
+    models['Enemy_' + e.type] = await modelGlb(m, 'Enemy_' + e.type);
+    m.position.copy(keep[0]); m.rotation.copy(keep[1]); m.visible = keep[2];
+  }
+  // Figuren (gleiche Reihenfolge wie "npcs" im JSON)
+  let k = 0;
+  for (const it of L.interactables.filter((x) => x.kind !== 'portal' && x.kind !== 'ship')) {
+    const m = it.mesh;
+    if (m) {
+      const keep = [m.position.clone(), m.rotation.clone()];
+      m.position.set(0, 0, 0); m.rotation.set(0, 0, 0);
+      models['Npc_' + k] = await modelGlb(m, 'Npc_' + k);
+      m.position.copy(keep[0]); m.rotation.copy(keep[1]);
+    }
+    k++;
+  }
+  if (L.boss && L.boss.mesh) {
+    const m = L.boss.mesh, keep = [m.position.clone(), m.rotation.clone(), m.scale.clone()];
+    m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
+    models.Boss = await modelGlb(m, 'Boss');
+    m.position.copy(keep[0]); m.rotation.copy(keep[1]); m.scale.copy(keep[2]);
+  }
+  return { glb, json: JSON.stringify(levelData(g, L, w, i)), models, meshes: scene.userData.parts, materials: scene.userData.materials };
+};
+
+// Allgemeine Modelle (einmal für alle Level)
+window.__lumiExportModels = async () => {
+  const out = {};
+  const list = { Lumi: M.createLumi(), Spark: M.createSpark(), Heart: M.createHeart(), Shard: M.createShard(), Checkpoint: M.createCheckpoint(),
+    Bouncer: M.createBouncer(), Crate: M.createCrate(), Moonstone: M.createMoonstone(), Key: M.createKey(), Sign: M.createSign() };
+  for (const [n, o] of Object.entries(list)) out[n] = await modelGlb(o, n);
+  return out;
+};

@@ -213,6 +213,18 @@ der echten Spielphysik nach (`__lumi.debugTestLevel(welt, level)` in der Browser
 (Desktop-App: Speichern-Dialog, Standardordner *Dokumente*; Browser: Download) und wieder laden, z. B. als Sicherung oder für ein anderes Gerät.
 Beim Laden wird die Datei geprüft, und vor dem Überschreiben fragt das Spiel nach. Zum Testen: `lumi.html?w=4` startet direkt im Reich 5, `lumi.html?w=4&l=0` in dessen erster Herausforderung.
 
+## Unreal-Engine-5-Fassung (DirectX 12 / Vulkan)
+
+Unter `unreal/LumiUE/` liegt ein Unreal-Engine-5-Projekt, das Lumi als echte Windows-.exe baut (DirectX 12 oder Vulkan, Lumen mit
+Hardware-Raytracing, TSR, mit NVIDIA-Plugin auch DLSS, DLAA, Frame Generation und Reflex). Die Welten werden 1:1 aus diesem Spiel exportiert:
+
+```bash
+npm run export:unreal        # alle 64 Level → unreal/LumiUE/Import/*.glb + Content/Lumi/Data/*.json
+```
+
+Danach auf einem Windows-PC mit Unreal Engine 5.5 und Visual Studio 2022 `unreal/LumiUE/Build-Lumi.ps1` ausführen
+(Export → C++ kompilieren → Import → .exe packen). Die ganze Anleitung steht in [`unreal/LumiUE/SETUP-UNREAL.md`](unreal/LumiUE/SETUP-UNREAL.md).
+
 ## Entwickeln
 
 ```bash
