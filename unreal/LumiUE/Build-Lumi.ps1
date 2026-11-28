@@ -1,4 +1,4 @@
-<#
+﻿<#
   Lumi – komplette Unreal-Fassung auf einem Windows-PC bauen.
   Aufruf (PowerShell im Ordner unreal\LumiUE):
       powershell -ExecutionPolicy Bypass -File .\Build-Lumi.ps1

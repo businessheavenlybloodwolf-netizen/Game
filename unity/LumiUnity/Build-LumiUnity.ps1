@@ -1,4 +1,4 @@
-<#
+﻿<#
   Lumi – Unity-Fassung auf einem Windows-PC einrichten und bauen.
   Aufruf (PowerShell im Ordner unity\LumiUnity):
       powershell -ExecutionPolicy Bypass -File .\Build-LumiUnity.ps1
@@ -20,29 +20,48 @@ param(
 $ErrorActionPreference = "Stop"
 $Project = $PSScriptRoot
 $Repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
-$Hub = "C:\Program Files\Unity Hub\Unity Hub.exe"
+function Find-Hub {
+  $classic = "C:\Program Files\Unity Hub\Unity Hub.exe"
+  if (Test-Path $classic) { return $classic }
+  # Unity Hub 4 aus winget/Store ist ein MSIX-Paket unter WindowsApps
+  $pkg = Get-AppxPackage -Name "UnityTechnologies.UnityHub" -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($pkg) { $exe = Join-Path $pkg.InstallLocation "app\Unity Hub.exe"; if (Test-Path $exe) { return $exe } }
+  return $null
+}
 function Step($t) { Write-Host ""; Write-Host "=== $t ===" -ForegroundColor Cyan }
 
 # --- 1. Unity Hub ---
 Step "1/5  Unity Hub"
-if (-not (Test-Path $Hub)) {
+$Hub = Find-Hub
+if (-not $Hub) {
   winget install -e --id Unity.UnityHub --accept-package-agreements --accept-source-agreements
-  if (-not (Test-Path $Hub)) { throw "Unity Hub konnte nicht installiert werden – bitte von unity.com/download installieren." }
+  $Hub = Find-Hub
+  if (-not $Hub) { throw "Unity Hub konnte nicht installiert werden – bitte von unity.com/download installieren." }
 }
+# Unity Hub 4 hat keine Kommandozeile (--headless) mehr: Unity 6.0 LTS dann im Hub per Klick installieren.
+$HubCli = $Hub -like "C:\Program Files\Unity Hub\*"
 
-# --- 2. Unity-Editor (Unity 6) ---
+# --- 2. Unity-Editor (Unity 6.0 LTS) ---
 Step "2/5  Unity 6 Editor"
-if ($EditorRoot -ne "C:\Program Files\Unity\Hub\Editor") {
+$roots = @($EditorRoot, "C:\Program Files\Unity\Hub\Editor", "E:\Unity\Editor", "D:\Unity\Editor") | Select-Object -Unique
+if (-not $UnityVersion) {
+  # 6000.0.x (Unity 6.0 LTS) bevorzugen: dagegen ist der HDRP-Code geschrieben
+  $installed = $roots | ForEach-Object { Get-ChildItem $_ -Directory -Filter "6000.*" -ErrorAction SilentlyContinue } |
+    Where-Object { Test-Path (Join-Path $_.FullName "Editor\Unity.exe") } |
+    Sort-Object { $_.Name -like "6000.0.*" }, { [version](($_.Name -replace '[a-z].*$', '')) } -Descending
+  if ($installed) { $UnityVersion = $installed[0].Name; $EditorRoot = $installed[0].Parent.FullName }
+}
+if (-not $UnityVersion -and -not $HubCli) {
+  Start-Process $Hub
+  throw "Kein Unity 6 gefunden. Im Unity Hub: Installs -> Editor installieren -> Unity 6.0 LTS (6000.0.x) mit 'Windows Build Support (IL2CPP)', dann das Skript neu starten."
+}
+if ($HubCli -and $EditorRoot -ne "C:\Program Files\Unity\Hub\Editor") {
   New-Item -ItemType Directory -Force $EditorRoot | Out-Null
   & $Hub -- --headless install-path --set $EditorRoot | Out-Null
 }
 if (-not $UnityVersion) {
-  $installed = Get-ChildItem $EditorRoot -Directory -Filter "6000.*" -ErrorAction SilentlyContinue | Sort-Object { [version](($_.Name -replace '[a-z].*$', '')) } -Descending
-  if ($installed) { $UnityVersion = $installed[0].Name }
-}
-if (-not $UnityVersion) {
   $list = & $Hub -- --headless editors --releases 2>$null | Out-String
-  $vers = [regex]::Matches($list, '6000\.\d+\.\d+f\d+') | ForEach-Object { $_.Value } | Sort-Object -Unique { [version](($_ -replace 'f.*$', '')) } -Descending
+  $vers = [regex]::Matches($list, '6000\.0\.\d+f\d+') | ForEach-Object { $_.Value } | Sort-Object -Unique { [version](($_ -replace 'f.*$', '')) } -Descending
   if (-not $vers) { throw "Keine Unity-6-Version im Hub gefunden. Bitte im Unity Hub unter 'Installs' Unity 6 installieren und das Skript neu starten." }
   $UnityVersion = $vers[0]
 }
