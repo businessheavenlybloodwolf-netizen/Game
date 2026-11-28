@@ -1,6 +1,11 @@
 export default {
   name: 'English',
   ui: {
+    upscale: "Upscaling",
+    up_auto: "Auto (above 1080p)",
+    up_quality: "Quality",
+    up_performance: "Performance",
+    up_off: "Off (native)",
     challengeZone: "Sky Chasm – Challenges",
     fpsShow: "FPS counter",
     slots: "Save slots",

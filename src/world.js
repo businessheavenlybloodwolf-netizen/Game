@@ -701,7 +701,8 @@ export class Level {
     // Gelände-Mesh und Senken-Füllung
     const mesh = T.buildMesh(this.T, wid);
     this.add(mesh);
-    this.hazardMeshes = T.hazardMeshes(this.T, wid);
+    const gp2 = this.game.gfx && this.game.gfx.p;
+    this.hazardMeshes = T.hazardMeshes(this.T, wid, { reflect: !!(gp2 && gp2.reflect), reflectSize: gp2 && gp2.ao ? 768 : 512, sunDir: this.sunDir });
     for (const hm of this.hazardMeshes) this.add(hm);
     // Plattformen auf den Boden stellen: Felssäulen statt schwebender Inseln
     for (const r of recs) {
@@ -1309,7 +1310,7 @@ export class Level {
   update(dt, player, camera) {
     const t = this.time;
     if (this.grass) this.grass.update(dt, player, camera);
-    if (this.hazardMeshes) for (const hm of this.hazardMeshes) { const f = hm.userData.flow; f.offset.x += dt * (hm.userData.lava ? 0.012 : 0.006); f.offset.y += dt * 0.004; }
+    if (this.hazardMeshes) for (const hm of this.hazardMeshes) { if (hm.userData.water) { hm.material.uniforms.time.value += dt * 0.6; continue; } const f = hm.userData.flow; f.offset.x += dt * (hm.userData.lava ? 0.012 : 0.006); f.offset.y += dt * 0.004; }
     if (this.quests && this.game.state !== 'test') this.quests.update(dt, player);
     this.sky.material.uniforms.time.value = t;
     for (const s of this.sparks) if (!s.taken) s.pos.y = s.base + Math.sin(t * 2 + s.ph) * 0.12;

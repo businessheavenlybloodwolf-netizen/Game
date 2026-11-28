@@ -1,6 +1,11 @@
 export default {
   name: 'Italiano',
   ui: {
+    upscale: "Upscaling",
+    up_auto: "Auto (oltre 1080p)",
+    up_quality: "Qualità",
+    up_performance: "Prestazioni",
+    up_off: "Disattivato (nativo)",
     challengeZone: "Abisso celeste – Sfide",
     fpsShow: "Mostra FPS",
     slots: "Salvataggi",

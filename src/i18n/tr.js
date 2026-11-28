@@ -1,6 +1,11 @@
 export default {
   name: 'Türkçe',
   ui: {
+    upscale: "Ölçeklendirme",
+    up_auto: "Otomatik (1080p üstü)",
+    up_quality: "Kalite",
+    up_performance: "Performans",
+    up_off: "Kapalı (doğal)",
     challengeZone: "Gök Uçurumu – Meydan Okumalar",
     fpsShow: "FPS göstergesi",
     slots: "Kayıtlar",

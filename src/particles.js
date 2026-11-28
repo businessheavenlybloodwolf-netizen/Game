@@ -77,8 +77,7 @@ export class Particles {
   }
 
   // Bildschirm-Maßstab für die Punktgröße (Weltgröße → Pixel)
-  setView(camera, renderer) {
-    const h = renderer.domElement.height;
+  setView(camera, renderer, h = renderer.domElement.height) {
     const s = h / (2 * Math.tan((camera.fov * Math.PI) / 360));
     for (const b of Object.values(this.batches)) b.mat.uniforms.uScale.value = s;
   }

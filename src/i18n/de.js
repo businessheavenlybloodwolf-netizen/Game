@@ -1,6 +1,11 @@
 export default {
   name: 'Deutsch',
   ui: {
+    upscale: "Hochskalierung",
+    up_auto: "Auto (ab 1080p)",
+    up_quality: "Qualität",
+    up_performance: "Leistung",
+    up_off: "Aus (nativ)",
     challengeZone: "Himmelsschlucht – Herausforderungen",
     fpsShow: "FPS-Anzeige",
     slots: "Spielstände",

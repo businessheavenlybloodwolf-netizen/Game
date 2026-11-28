@@ -1,6 +1,11 @@
 export default {
   name: 'Français',
   ui: {
+    upscale: "Mise à l'échelle",
+    up_auto: "Auto (au-delà de 1080p)",
+    up_quality: "Qualité",
+    up_performance: "Performance",
+    up_off: "Désactivée (natif)",
     challengeZone: "Gouffre céleste – Défis",
     fpsShow: "Afficher les FPS",
     slots: "Sauvegardes",

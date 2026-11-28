@@ -3,6 +3,8 @@
 // Alle Plattformen stehen darauf (Felssäulen/Tafelberge). Herausforderungen liegen in Senken mit Wasser, Lava oder Nebel:
 // wer dort hineinfällt, startet am letzten Checkpoint neu.
 import * as THREE from 'three';
+import { Water } from 'three/examples/jsm/objects/Water.js';
+import { normalMapFor } from './textures.js';
 
 // Wertrauschen (deterministisch)
 function hash(x, y, s) { const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return h - Math.floor(h); }
@@ -158,7 +160,7 @@ export class Terrain {
     return out;
   }
 
-  hazardMeshes(T, worldId) {
+  hazardMeshes(T, worldId, opts = {}) {
     const out = [];
     const [key, color] = HAZARD[worldId] || HAZARD.meadow;
     for (const hz of this.hazards) {
@@ -177,6 +179,22 @@ export class Terrain {
         p.setY(k, inside ? hz.level : Math.min(hz.level, this.height(x, z) - 1.2));
       }
       geo.computeVertexNormals();
+      // Echtzeit-Spiegelungen: Wasser spiegelt die Szene wirklich (Wellen, Sonnenglanz) – Stufen Hoch/Ultra
+      if (opts.reflect && key === 'water' && !hz.mask) {
+        const nrm = normalMapFor(T.water, 4) || tex;
+        const wn = nrm.clone(); wn.needsUpdate = true; wn.wrapS = wn.wrapT = THREE.RepeatWrapping;
+        const water = new Water(new THREE.PlaneGeometry(w, d), {
+          textureWidth: opts.reflectSize || 512, textureHeight: opts.reflectSize || 512, waterNormals: wn,
+          sunDirection: (opts.sunDir || new THREE.Vector3(0.5, 0.8, 0.3)).clone().normalize(), sunColor: 0xfff1d6,
+          waterColor: new THREE.Color(color).multiplyScalar(0.35).getHex(), distortionScale: 1.8, fog: true, alpha: 0.95,
+        });
+        water.material.uniforms.size.value = 6;
+        water.rotation.x = -Math.PI / 2;
+        water.position.set((hz.minX + hz.maxX) / 2, hz.level, (hz.minZ + hz.maxZ) / 2);
+        water.userData.water = true; water.userData.flow = tex;
+        out.push(water);
+        continue;
+      }
       const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, color, roughness: lava ? 0.6 : 0.08, metalness: 0, emissive: lava ? 0xff5a1a : 0x000000, emissiveIntensity: lava ? 0.9 : 0, emissiveMap: lava ? tex : null, transparent: !lava, opacity: lava ? 1 : 0.88 }));
       m.userData.flow = tex; m.userData.lava = lava;
       out.push(m);

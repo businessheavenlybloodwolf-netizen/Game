@@ -1,6 +1,11 @@
 export default {
   name: 'Español',
   ui: {
+    upscale: "Reescalado",
+    up_auto: "Auto (más de 1080p)",
+    up_quality: "Calidad",
+    up_performance: "Rendimiento",
+    up_off: "Desactivado (nativo)",
     challengeZone: "Abismo celeste – Desafíos",
     fpsShow: "Mostrar FPS",
     slots: "Partidas",

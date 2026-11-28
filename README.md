@@ -143,8 +143,26 @@ Das Spiel ist eine reine **PC-Version** (Tastatur, Maus, Gamepad). Alle Stufen n
 |---|---|---|
 | Niedrig | 1× | 1024er-Schatten, wenig Gras, Hintergrund-Inseln eingefroren |
 | Mittel | bis 1,25× | 2048er-Schatten, Gras, Lichtstrahlen |
-| Hoch (Standard) | bis 1,5× | animiertes 3D-Gras, 2048er-Schatten |
-| Ultra | **bis 3840×2160 (4K)**, auf kleineren Bildschirmen als Supersampling | + **Ambient Occlusion (GTAO)**, mehr als doppelt so dichtes Gras, 4096er-Schatten, mehr Deko und Partikel, weitere Sicht |
+| Hoch (Standard) | nativ bis 1,5× | animiertes 3D-Gras, 2048er-Schatten, Echtzeit-Spiegelungen auf Wasser |
+| Ultra | nativ bis 2× (4K) | + **Ambient Occlusion (GTAO)**, schärfere Spiegelungen, mehr als doppelt so dichtes Gras, 4096er-Schatten, mehr Deko und Partikel, weitere Sicht |
+
+**Auflösung und Hochskalierung:**
+- **Bis 1080p** wird immer in voller Auflösung gerendert, mit **SMAA-Kantenglättung** in nativer Auflösung (ähnlich wie DLAA).
+- **Über 1080p** (1440p, 4K) rendert das Spiel intern kleiner und skaliert auf die volle Bildschirmauflösung hoch.
+  Das geschieht mit einer eigenen Rekonstruktion (Catmull-Rom) und kontrastabhängigem Nachschärfen, ähnlich wie FSR.
+- Modi im Menü unter *Hochskalierung*:
+
+  | Modus | Interne Auflösung |
+  |---|---|
+  | Auto (Standard) | 1440p → 1080p, bei 4K etwa 1300p |
+  | Qualität | mindestens 77 % |
+  | Leistung | immer 1080p |
+  | Aus | nativ |
+
+  Die dynamische Auflösung arbeitet zusätzlich darunter. **F3** zeigt interne und ausgegebene Auflösung an.
+- **Echtzeit-Spiegelungen** (Hoch/Ultra): Das Wasser in den Herausforderungs-Leveln spiegelt die Szene wirklich, mit Wellen und Sonnenglanz.
+- Echtes **DLSS, DLAA, Frame Generation und RTX-Raytracing** sind nicht möglich. Diese Funktionen gibt es nur über NVIDIAs SDK in nativen
+  DirectX- oder Vulkan-Spielen. Das Spiel läuft auf WebGL (Browser bzw. Electron), und WebGL kommt an die Tensor- und RT-Kerne nicht heran.
 
 **Next-Gen-Renderer (alle Stufen):**
 - **PBR-Materialien** (physikalisch basiert) mit Rauheit und Metall je Oberfläche: Eis und Kristalle glänzen, Metall spiegelt, Erde und Stein bleiben matt.

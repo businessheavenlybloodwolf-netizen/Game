@@ -9,13 +9,14 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
 // PC-Version: alle Stufen nutzen den runden Next-Gen-Look. Niedrig/Mittel sind für schwächere PCs.
 export const PRESETS = {
   low: { batch: true, light: false, aa: false, fx: 0.4, maxPR: 1, shadow: 1024, soft: false, bloom: true, tex: 1, aniso: 4, fog: 1.1, shadowRange: 28, modern: true, grass: 0.35 },
   medium: { batch: false, light: true, aa: true, fx: 0.7, maxPR: 1.25, shadow: 2048, soft: true, bloom: true, tex: 2, aniso: 8, fog: 1.2, shadowRange: 32, modern: true, grass: 0.6, shafts: true },
-  high: { batch: false, light: true, aa: true, fx: 1, maxPR: 1.5, shadow: 2048, soft: true, bloom: true, tex: 2, aniso: 8, fog: 1.25, shadowRange: 36, modern: true, grass: 1, shafts: true },
-  ultra: { batch: false, light: true, aa: true, fx: 1.3, maxPR: '4k', shadow: 4096, soft: true, bloom: true, tex: 2, aniso: 16, fog: 1.45, shadowRange: 48, modern: true, grass: 2.2, shafts: true, ao: true },
+  high: { batch: false, light: true, aa: true, fx: 1, maxPR: 1.5, shadow: 2048, soft: true, bloom: true, tex: 2, aniso: 8, fog: 1.25, shadowRange: 36, modern: true, grass: 1, shafts: true, reflect: true },
+  ultra: { batch: false, light: true, aa: true, fx: 1.3, maxPR: 2, shadow: 4096, soft: true, bloom: true, tex: 2, aniso: 16, fog: 1.45, shadowRange: 48, modern: true, grass: 2.2, shafts: true, ao: true, reflect: true },
 };
 export const ORDER = ['low', 'medium', 'high', 'ultra'];
 const KEY = 'lumi_gfx';
@@ -78,6 +79,39 @@ void main(){
 }`,
 };
 
+// Hochskalierung: Catmull-Rom-Rekonstruktion (9 Abtastungen) + kontrastabhängiges Nachschärfen (wie CAS).
+// Rendert intern mit niedrigerer Auflösung und gibt in voller Bildschirmauflösung aus.
+const UpscaleShader = {
+  uniforms: { tDiffuse: { value: null }, texSize: { value: new THREE.Vector2(1, 1) }, sharp: { value: 0.5 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 texSize; uniform float sharp; varying vec2 vUv;
+vec3 tx(vec2 p){ return texture2D(tDiffuse, p).rgb; }
+vec3 catmull(vec2 uv){
+  vec2 sp = uv * texSize, tp = floor(sp - 0.5) + 0.5, f = sp - tp;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, t0 = (tp - 1.0) / texSize, t3 = (tp + 2.0) / texSize, t12 = (tp + w2 / w12) / texSize;
+  vec3 c = tx(vec2(t0.x, t0.y)) * w0.x * w0.y + tx(vec2(t12.x, t0.y)) * w12.x * w0.y + tx(vec2(t3.x, t0.y)) * w3.x * w0.y
+    + tx(vec2(t0.x, t12.y)) * w0.x * w12.y + tx(t12) * w12.x * w12.y + tx(vec2(t3.x, t12.y)) * w3.x * w12.y
+    + tx(vec2(t0.x, t3.y)) * w0.x * w3.y + tx(vec2(t12.x, t3.y)) * w12.x * w3.y + tx(vec2(t3.x, t3.y)) * w3.x * w3.y;
+  return clamp(c, 0.0, 1.0);
+}
+void main(){
+  vec3 c = catmull(vUv);
+  vec2 o = 1.0 / texSize;
+  vec3 n = tx(vUv + vec2(0.0, o.y)), s = tx(vUv - vec2(0.0, o.y)), e = tx(vUv + vec2(o.x, 0.0)), w = tx(vUv - vec2(o.x, 0.0));
+  vec3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
+  vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+  vec3 wgt = amp * (-1.0 / mix(8.0, 4.5, sharp));
+  gl_FragColor = vec4(clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0), 1.0);
+}`,
+};
+
+// Hochskalierungs-Modi: bis 1080p wird immer nativ gerendert, darüber intern kleiner und hochskaliert
+export const UPSCALE = ['auto', 'quality', 'performance', 'off'];
+const UP_KEY = 'lumi_upscale';
+export function loadUpscale() { try { const v = localStorage.getItem(UP_KEY); if (UPSCALE.includes(v)) return v; } catch (e) { /* egal */ } return 'auto'; }
+export function saveUpscale(v) { try { localStorage.setItem(UP_KEY, v); } catch (e) { /* egal */ } }
+
 // GTAO in halber Auflösung (sieht fast gleich aus, kostet ein Viertel)
 class HalfGTAOPass extends GTAOPass {
   setSize(w, h) { super.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); }
@@ -92,6 +126,7 @@ export class Graphics {
     this.win = { t: 0, n: 0, good: 0 };
     this.fps = 0;
     this.envRT = null;
+    this.upMode = loadUpscale();
     this.apply(name);
   }
 
@@ -113,14 +148,23 @@ export class Graphics {
     if (Math.abs(next - this.scale) > 0.001) { this.scale = next; this.resize(); }
   }
 
+  // Ausgabe immer in nativer Bildschirmauflösung
   pixelRatio() {
     const dpr = window.devicePixelRatio || 1;
-    if (this.p.maxPR === '4k') {
-      // Zielauflösung bis 3840×2160: auf 4K-Monitoren nativ, auf kleineren Bildschirmen als Supersampling
-      return Math.max(dpr, Math.min(3840 / window.innerWidth, 2160 / window.innerHeight, 3));
-    }
-    return Math.min(dpr, this.p.maxPR);
+    return Math.min(dpr, this.p.maxPR === '4k' ? 2 : this.p.maxPR);
   }
+
+  // interne Renderauflösung: bis 1080p nativ, darüber je nach Modus kleiner (wird hochskaliert)
+  renderScale() {
+    const H = window.innerHeight * this.pixelRatio();
+    if (this.upMode === 'off' || H <= 1088) return 1;
+    const base = 1080 / H;
+    if (this.upMode === 'performance') return base;
+    if (this.upMode === 'quality') return Math.min(1, Math.max(base, 0.77));
+    return Math.min(1, Math.max(base, 0.6));
+  }
+
+  setUpscale(mode) { this.upMode = mode; saveUpscale(mode); this.resize(); }
 
   apply(name) {
     this.name = name; this.p = PRESETS[name];
@@ -148,16 +192,26 @@ export class Graphics {
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
       if (this.modern) { this.grade = new ShaderPass(GradeShader); this.composer.addPass(this.grade); }
+      // native Kantenglättung (SMAA) in der internen Auflösung, danach Hochskalierung + Schärfen auf die volle Auflösung
+      if (this.p.aa) { this.smaa = new SMAAPass(2, 2); this.composer.addPass(this.smaa); } else this.smaa = null;
+      this.up = new ShaderPass(UpscaleShader); this.composer.addPass(this.up);
     }
     this.resize();
   }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const pr = this.pixelRatio() * this.scale;
-    this.renderer.setPixelRatio(pr);
+    const prOut = this.pixelRatio();
+    // Leinwand in voller Auflösung; gerendert wird intern mit renderScale × dynamischer Auflösung
+    this.internal = this.composer ? this.renderScale() * this.scale : 1;
+    this.renderer.setPixelRatio(this.composer ? prOut : prOut * this.scale);
     this.renderer.setSize(w, h);
-    if (this.composer) { this.composer.setPixelRatio(pr); this.composer.setSize(w, h); }
+    if (this.composer) {
+      const prIn = prOut * this.internal;
+      this.composer.setPixelRatio(prIn); this.composer.setSize(w, h);
+      if (this.up) { this.up.uniforms.texSize.value.set(Math.max(1, Math.floor(w * prIn)), Math.max(1, Math.floor(h * prIn))); this.up.uniforms.sharp.value = this.internal < 0.98 ? 0.65 : 0.35; }
+    }
+    this.outH = Math.round(h * prOut); this.inH = Math.round(h * prOut * this.internal);
     const asp = w / Math.max(1, h);
     if (this.shafts) this.shafts.uniforms.aspect.value = asp;
     if (this.grade) this.grade.uniforms.aspect.value = asp;

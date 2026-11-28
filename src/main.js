@@ -12,7 +12,7 @@ import { WORLDS, BOSS_IDX, BONUS_IDX } from './worlds.js';
 import { HUD } from './ui.js';
 import { Director } from './cutscene.js';
 import { QUEST_IDS, questName } from './quests.js';
-import { Graphics, PRESETS, ORDER, loadPreset, savePreset } from './gfx.js';
+import { Graphics, PRESETS, ORDER, loadPreset, savePreset, UPSCALE } from './gfx.js';
 import { t, setLang, detectLang, LANGS, getLang } from './i18n/index.js';
 
 const STEP = 1 / 120;
@@ -237,6 +237,7 @@ class Game {
   settingsItems(back) {
     return [
       { label: `${t('ui.graphics')}: ${t('ui.g_' + this.gfx.name)}`, action: () => this.cycleGraphics(back) },
+      { label: `${t('ui.upscale')}: ${t('ui.up_' + this.gfx.upMode)}`, action: () => { const m = UPSCALE[(UPSCALE.indexOf(this.gfx.upMode) + 1) % UPSCALE.length]; this.gfx.setUpscale(m); back(); } },
       { label: `${t('ui.language')}: ${LANGS[getLang()].name}`, action: () => this.langMenu(back) },
       { label: t('ui.controls'), action: () => this.showControls(back) },
       { label: `${t('ui.sound')}: ${this.audio.muted ? t('ui.off') : t('ui.on')}`, action: () => { this.audio.toggleMute(); back(); } },
@@ -1040,13 +1041,13 @@ class Game {
     this.updateCamera(dt);
     L.updateSun(this.camTarget);
     this.hud.update(dt);
-    this.particles.setView(this.camera, this.renderer);
+    this.particles.setView(this.camera, this.renderer, this.gfx.inH);
     this.gfx.update();
     this.gfx.render();
     this.gfx.adapt(dt);
     if (this.showFps && this.gfx.win.n === 0) {
       const r = this.renderer;
-      document.getElementById('fps').textContent = `${this.gfx.fps} FPS · ${Math.round(this.gfx.scale * 100)}% · ${r.domElement.width}×${r.domElement.height}`;
+      document.getElementById('fps').textContent = `${this.gfx.fps} FPS · intern ${this.gfx.inH}p → ${this.gfx.outH}p${this.gfx.inH < this.gfx.outH ? ' (hochskaliert)' : ''} · ${r.domElement.width}×${r.domElement.height}`;
     }
     input.endFrame();
   }
