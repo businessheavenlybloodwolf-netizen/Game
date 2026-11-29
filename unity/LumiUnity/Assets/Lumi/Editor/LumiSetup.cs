@@ -276,6 +276,8 @@ namespace Lumi.EditorTools
         public static void BuildWindows()
         {
             EnsureScene();
+            string vf = Path.Combine(Application.dataPath, "..", "version.txt");
+            if (File.Exists(vf)) PlayerSettings.bundleVersion = File.ReadAllText(vf).Trim();
             string outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Build", "Windows"));
             Directory.CreateDirectory(outDir);
             var opts = new BuildPlayerOptions
@@ -283,9 +285,10 @@ namespace Lumi.EditorTools
                 scenes = new[] { ScenePath },
                 locationPathName = Path.Combine(outDir, "Lumi.exe"),
                 target = BuildTarget.StandaloneWindows64,
-                options = BuildOptions.None,
+                options = BuildOptions.CompressWithLz4HC, // Leveldaten komprimiert: Download/Installer viel kleiner
             };
             var report = BuildPipeline.BuildPlayer(opts);
+            Log($"Version {PlayerSettings.bundleVersion}");
             Log($"Build: {report.summary.result}, {report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalErrors} Fehler -> {opts.locationPathName}");
             if (Application.isBatchMode && report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1);
         }

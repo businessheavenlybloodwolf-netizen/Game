@@ -14,3 +14,5 @@ Assets/Lumi/Resources/
 Assets/Lumi/Resources.meta
 
 *.log
+
+Installer/Output/

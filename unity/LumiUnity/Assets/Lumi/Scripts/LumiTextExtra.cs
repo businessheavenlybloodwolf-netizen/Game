@@ -1,4 +1,4 @@
-// Texte, die es nur in der Unity-Fassung gibt (Einstellungen, HUD-Zusätze) – in denselben 6 Sprachen wie das Web-Spiel.
+﻿// Texte, die es nur in der Unity-Fassung gibt (Einstellungen, HUD-Zusätze) – in denselben 6 Sprachen wie das Web-Spiel.
 // Reihenfolge je Eintrag: de, en, fr, es, it, tr. Alles andere kommt aus src/i18n (LumiText).
 using System.Collections.Generic;
 
@@ -18,6 +18,15 @@ namespace Lumi
         static readonly Dictionary<string, string[]> T = new Dictionary<string, string[]>
         {
             // Menü
+            // Auto-Update
+            { "u.update",       new[] { "Update auf {v} installieren", "Install update {v}", "Installer la mise à jour {v}", "Instalar actualización {v}", "Installa aggiornamento {v}", "{v} güncellemesini yükle" } },
+            { "u.updateAvail",  new[] { "Neue Version {v} verfügbar – im Hauptmenü installieren", "New version {v} available – install it from the main menu", "Nouvelle version {v} disponible – à installer depuis le menu principal", "Nueva versión {v} disponible – instálala desde el menú principal", "Nuova versione {v} disponibile – installala dal menu principale", "Yeni sürüm {v} hazır – ana menüden yükle" } },
+            { "u.updating",     new[] { "Update {v} wird geladen …", "Downloading update {v} …", "Téléchargement de la mise à jour {v} …", "Descargando actualización {v} …", "Download aggiornamento {v} …", "{v} güncellemesi indiriliyor …" } },
+            { "u.updateVerify", new[] { "Prüfe Datei …", "Checking file …", "Vérification du fichier …", "Comprobando archivo …", "Verifica file …", "Dosya kontrol ediliyor …" } },
+            { "u.updateStart",  new[] { "Installer startet – LUMI startet gleich neu", "Starting installer – LUMI will restart", "Lancement de l'installateur – LUMI va redémarrer", "Iniciando instalador – LUMI se reiniciará", "Avvio installer – LUMI si riavvierà", "Yükleyici başlıyor – LUMI yeniden başlayacak" } },
+            { "u.updateFail",   new[] { "Update fehlgeschlagen.", "Update failed.", "Échec de la mise à jour.", "La actualización falló.", "Aggiornamento non riuscito.", "Güncelleme başarısız." } },
+            { "u.autoUpdate",   new[] { "Nach Updates suchen", "Check for updates", "Rechercher des mises à jour", "Buscar actualizaciones", "Cerca aggiornamenti", "Güncellemeleri denetle" } },
+            { "u.version",      new[] { "Version", "Version", "Version", "Versión", "Versione", "Sürüm" } },
             { "u.settings",   new[] { "Einstellungen", "Settings", "Paramètres", "Ajustes", "Impostazioni", "Ayarlar" } },
             { "u.audio",      new[] { "Audio", "Audio", "Audio", "Audio", "Audio", "Ses" } },
             { "u.game",       new[] { "Spiel", "Game", "Jeu", "Juego", "Gioco", "Oyun" } },

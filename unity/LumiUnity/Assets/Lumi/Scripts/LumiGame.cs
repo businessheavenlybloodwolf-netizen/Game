@@ -103,6 +103,7 @@ namespace Lumi
 
         void Start()
         {
+            LumiUpdater.Create();
             Load(Mathf.Clamp(Save.lastWorld, 0, 7), -1, null);
             if (!DiagMode) LumiMenu.Instance.ShowTitle();
             // Diagnose:  Lumi.exe -lumi-diag <bild.png>  → nach 8 s Bildschirmfoto + Grafikwerte ins Log, dann beenden

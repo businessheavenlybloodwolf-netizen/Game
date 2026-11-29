@@ -99,6 +99,8 @@ namespace Lumi
                     items.Add(new Item { Label = LumiText.T("ui.newGame"), Activate = () => { slotsNew = true; Show(Page.Slots, LumiSave.Slot - 1); } });
                     items.Add(new Item { Label = LumiText.T("ui.slots"), Activate = () => { slotsNew = false; Show(Page.Slots, LumiSave.Slot - 1); } });
                     items.Add(new Item { Label = T("u.settings"), Activate = () => { tab = 0; settingsFromTitle = true; Show(Page.Settings); } });
+                    if (LumiUpdater.NewVersion != null && LumiUpdater.Instance)
+                        items.Add(new Item { Label = LumiText.T("u.update", "v", LumiUpdater.NewVersion), Info = LumiUpdater.Notes, Activate = () => LumiUpdater.Instance.Install() });
                     items.Add(new Item { Label = LumiText.T("ui.quit"), Activate = () => G.QuitGame() });
                     break;
                 case Page.Slots:
@@ -299,6 +301,12 @@ namespace Lumi
                     Show(Page.Settings, sel); // Texte in neuer Sprache aufbauen
                 }
             });
+            items.Add(new Item
+            {
+                Label = T("u.autoUpdate"), Info = $"{T("u.version")} {Application.version}",
+                Value = () => S.autoUpdate ? T("u.yes") : T("u.no"),
+                Change = d => { S.autoUpdate = !S.autoUpdate; LumiSettings.Store(); },
+            });
         }
 
         static string LangName(string code) { foreach (var kv in LumiText.Languages) if (kv.Key == code) return kv.Value; return code; }
@@ -468,6 +476,7 @@ namespace Lumi
                 var logo = new GUIStyle(title) { fontSize = Mathf.RoundToInt(150 * k) };
                 LumiUi.Outlined(new Rect(0, y - 40 * k, Screen.width, 180 * k), "LUMI", Mathf.RoundToInt(150 * k), LumiUi.Hex(0xffe066), LumiUi.Brown, TextAnchor.MiddleCenter, 6f * k);
                 Text(new Rect(0, y + 130 * k, Screen.width, 60 * k), LumiText.T("ui.subtitle"), title, new Color(1f, 0.95f, 0.85f));
+                Text(new Rect(Screen.width - 260 * k, Screen.height - 50 * k, 240 * k, 40 * k), "v" + Application.version, hint, new Color(1, 1, 1, 0.6f));
                 y += 240 * k;
             }
             else

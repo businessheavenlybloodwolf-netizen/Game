@@ -1,4 +1,4 @@
-// Einstellungen (Grafik, Audio, Steuerung) – eigene Datei neben dem Spielstand, wirken sofort.
+﻿// Einstellungen (Grafik, Audio, Steuerung) – eigene Datei neben dem Spielstand, wirken sofort.
 using System;
 using UnityEngine;
 
@@ -18,6 +18,7 @@ namespace Lumi
         public int fov = 60;
         public float brightness = 0f;      // Belichtungs-Korrektur in EV (-2 … +2)
         public bool showFps;
+        public bool autoUpdate = true;     // beim Start nach einer neuen Version suchen (LumiUpdater)
         // Audio (0 … 1)
         public float master = 0.8f, music = 0.7f, sfx = 0.9f;
         // Spiel
