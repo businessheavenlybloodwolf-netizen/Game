@@ -35,6 +35,8 @@ namespace Lumi
         Vector2 boundC; float boundR;
         string toast = ""; float toastT, bannerT;
         Camera cam; int lastW, lastH;
+        public Camera Cam => cam;
+        public void QuitGame() => Quit();
 
         // ---------- Start ----------
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -53,8 +55,8 @@ namespace Lumi
             QualitySettings.vSyncCount = 0;
             Physics.autoSyncTransforms = true;
             Save = LumiSave.Load();
-            LumiGraphics.Mode = (Upscaler)Mathf.Clamp(Save.upscaler, 0, (int)Upscaler.Count - 1);
-            LumiGraphics.RayTracing = Save.rayTracing;
+            LumiSettings.Load(Save);
+            gameObject.AddComponent<LumiMenu>();
             // vorhandene Kameras/Lichter der (leeren) Szene stören nicht – wir bauen eigene
             foreach (var c in FindObjectsOfType<Camera>()) c.gameObject.SetActive(false);
             var lc = LumiCamera.Create();
@@ -63,7 +65,7 @@ namespace Lumi
             Player = LumiPlayer.Create();
             DontDestroyOnLoad(Player.gameObject);
             lc.Target = Player.transform;
-            LumiGraphics.Apply(cam);
+            LumiSettings.Apply(cam, true);
             lastW = Screen.width; lastH = Screen.height;
             Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
         }
@@ -100,6 +102,34 @@ namespace Lumi
             yield return new WaitForSecondsRealtime(5f);
             ScreenCapture.CaptureScreenshot(png.Replace(".png", "-ohne-nebel.png"));
             yield return new WaitForSecondsRealtime(1f);
+            // Animation: Kamera wieder frei, 1,5 s geradeaus laufen, dann Sprung + Doppelsprung (Salto)
+            if (cam) { var lc2 = cam.GetComponent<LumiCamera>(); if (lc2) { lc2.enabled = true; lc2.SnapBehind(Player.transform.eulerAngles.y); } }
+            LumiInput.DiagMove = new Vector2(0f, 1f);
+            yield return new WaitForSecondsRealtime(0.8f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-laufen1.png"));
+            yield return new WaitForSecondsRealtime(0.13f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-laufen2.png"));
+            yield return new WaitForSecondsRealtime(0.5f);
+            LumiInput.DiagJumpHeld = true; LumiInput.DiagJumpFrame = Time.frameCount + 1;
+            yield return new WaitForSecondsRealtime(0.25f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-sprung.png"));
+            yield return new WaitForSecondsRealtime(0.2f);
+            LumiInput.DiagJumpFrame = Time.frameCount + 1;
+            yield return new WaitForSecondsRealtime(0.15f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-salto.png"));
+            yield return new WaitForSecondsRealtime(1.2f);
+            LumiInput.DiagMove = Vector2.zero; LumiInput.DiagJumpHeld = false;
+            Debug.Log($"[Lumi-Diag] nach Lauf: pos={Player.transform.position} boden={Player.Grounded}");
+            // Menüs (0 Pause, 1-3 Einstellungs-Reiter, 4 Steuerung)
+            string[] menus = { "menue-pause", "menue-grafik", "menue-audio", "menue-steuerung-einst", "menue-steuerung" };
+            for (int m = 0; m < menus.Length; m++)
+            {
+                LumiMenu.Instance.DiagShow(m);
+                yield return new WaitForSecondsRealtime(0.5f);
+                ScreenCapture.CaptureScreenshot(png.Replace(".png", "-" + menus[m] + ".png"));
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+            LumiMenu.Instance.DiagShow(-1);
             Application.Quit();
         }
 
@@ -393,12 +423,13 @@ namespace Lumi
             if (toastT > 0f) toastT -= Time.unscaledDeltaTime;
             if (bannerT > 0f) bannerT -= Time.unscaledDeltaTime;
 
-            if (LumiInput.MenuDown) SetPaused(!Paused);
-            if (LumiInput.GraphicsDown) { LumiGraphics.Mode = (Upscaler)(((int)LumiGraphics.Mode + 1) % (int)Upscaler.Count); Save.upscaler = (int)LumiGraphics.Mode; Save.Store(); LumiGraphics.Apply(cam); Toast(LumiGraphics.Describe(), 4f); }
-            if (LumiInput.RayTracingDown) { LumiGraphics.RayTracing = !LumiGraphics.RayTracing; Save.rayTracing = LumiGraphics.RayTracing; Save.Store(); LumiGraphics.Apply(cam); Toast(LumiGraphics.Describe(), 4f); }
+            // Esc/Start öffnet das Menü (LumiMenu)
+            var st = LumiSettings.Current;
+            if (LumiInput.GraphicsDown) { st.upscaler = (st.upscaler + 1) % (int)Upscaler.Count; LumiSettings.Store(); LumiSettings.Apply(cam, false); Toast(LumiGraphics.Describe(), 4f); }
+            if (LumiInput.RayTracingDown) { st.rayTracing = !st.rayTracing; LumiSettings.Store(); LumiSettings.Apply(cam, false); Toast(LumiGraphics.Describe(), 4f); }
             if (LumiInput.InfoDown) Toast(LumiGraphics.Describe() + $"   ·   {1f / Mathf.Max(0.0001f, Time.smoothDeltaTime):0} FPS", 4f);
             if (LumiInput.QuitDown) Quit();
-            if (LumiInput.InteractDown) Interact();
+            if (LumiInput.InteractDown && !Paused) Interact();
             if (Paused || Busy) return;
 
             LevelTime += Time.deltaTime;
@@ -417,7 +448,7 @@ namespace Lumi
             }
         }
 
-        void SetPaused(bool p)
+        public void SetPaused(bool p)
         {
             Paused = p;
             Time.timeScale = p ? 0f : 1f;
@@ -567,7 +598,7 @@ namespace Lumi
         public static void Sfx(string name)
         {
             if (!clips.TryGetValue(name, out var c)) { c = Resources.Load<AudioClip>("Audio/" + name); clips[name] = c; }
-            if (c && LumiCamera.Main) AudioSource.PlayClipAtPoint(c, LumiCamera.Main.transform.position, 0.8f);
+            if (c && LumiCamera.Main) AudioSource.PlayClipAtPoint(c, LumiCamera.Main.transform.position, LumiSettings.Current.sfx);
         }
 
         void Quit()
@@ -628,25 +659,6 @@ namespace Lumi
                 GUI.DrawTexture(new Rect(Screen.width * 0.12f, Screen.height - 170 * k, Screen.width * 0.76f, 70 * k), Texture2D.blackTexture);
                 GUI.color = Color.white;
                 Label(toast, Screen.width / 2f, Screen.height - 155 * k, small, new Color(1, 1, 1, a), true);
-            }
-            if (Paused)
-            {
-                GUI.color = new Color(1, 1, 1, 0.6f);
-                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.blackTexture);
-                GUI.color = Color.white;
-                float y = Screen.height * 0.28f;
-                Label("Pause", Screen.width / 2f, y, big, Color.white, true); y += 90 * k;
-                string[] lines = {
-                    "Esc  –  weiterspielen",
-                    Index >= 0 ? "E  –  zurück ins Reich" : "",
-                    "F2  –  Upscaling wechseln (Auto / DLAA / DLSS / FSR 2 / STP / Nativ)",
-                    "F3  –  Grafik-Info und FPS",
-                    "F4  –  Raytracing an/aus",
-                    "F10  –  Spiel beenden",
-                };
-                foreach (var l in lines) { if (l.Length == 0) continue; Label(l, Screen.width / 2f, y, mid, new Color(0.9f, 0.9f, 1f), true); y += 46 * k; }
-                y += 30 * k;
-                Label(LumiGraphics.Describe(), Screen.width / 2f, y, small, new Color(0.6f, 1f, 0.85f), true);
             }
         }
 

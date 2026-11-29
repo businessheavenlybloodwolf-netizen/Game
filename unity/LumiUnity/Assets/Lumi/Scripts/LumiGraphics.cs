@@ -23,6 +23,7 @@ namespace Lumi
         static ScreenSpaceReflection ssr;
         static ScreenSpaceAmbientOcclusion ao;
         static Fog fogComp;
+        static Exposure expo;
 #endif
 
         public static void DiagFogOff()
@@ -158,19 +159,36 @@ namespace Lumi
             mb.intensity.Override(0f);
 
             gi = prof.Add<GlobalIllumination>(false);
-            gi.enable.Override(true);
             ssr = prof.Add<ScreenSpaceReflection>(false);
-            ssr.enabled.Override(true);
             ao = prof.Add<ScreenSpaceAmbientOcclusion>(false);
-            ao.intensity.Override(0.8f);
+            expo = prof.Add<Exposure>(false);
+            ApplySettings();
+#endif
+        }
+
+        // Qualitätsstufe + Helligkeit + Raytracing auf das Volume anwenden (Menü „Einstellungen“)
+        //   Niedrig: nur Umgebungsverdeckung schwach · Mittel: + Spiegelungen, volumetrischer Nebel
+        //   Hoch: + globale Beleuchtung (SSGI) · Ultra: wie Hoch (mit Raytracing, wenn eingeschaltet)
+        public static int Quality = 3;
+        public static float Brightness;
+        public static void ApplySettings()
+        {
+#if LUMI_HDRP
+            if (fogComp) fogComp.enableVolumetricFog.Override(Quality >= 1);
+            if (ssr) ssr.enabled.Override(Quality >= 1 || RtOn);
+            if (gi) gi.enable.Override(Quality >= 2 || RtOn);
+            if (ao) ao.intensity.Override(Quality >= 1 ? 0.8f : 0.4f);
+            if (expo) expo.compensation.Override(Brightness);
             ApplyRayTracing();
 #endif
         }
 
+        static bool RtOn => RayTracing && RayTracingAvailable;
+
         static void ApplyRayTracing()
         {
 #if LUMI_HDRP
-            bool rt = RayTracing && RayTracingAvailable;
+            bool rt = RtOn;
             var mode = rt ? RayCastingMode.RayTracing : RayCastingMode.RayMarching;
             if (gi) gi.tracing.Override(mode);
             if (ssr) ssr.tracing.Override(mode);

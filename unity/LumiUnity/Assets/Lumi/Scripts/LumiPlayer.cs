@@ -23,8 +23,11 @@ namespace Lumi
         public Vector3 Center => transform.position + Vector3.up * H * 0.5f;
 
         CharacterController cc;
-        Transform body;
-        bool hasModel;
+        Transform body, flame, tail;
+        readonly Transform[] hands = new Transform[2], feet = new Transform[2];
+        bool hasModel, parts;
+        float walkT, flip, vyBefore;
+        Renderer[] renderers;
         float acc, coyote, jumpBuffer, spinTime, spinCd, poundWind, invuln, squash;
         int jumpsLeft = 1;
         bool pounding, airSpinUsed, fromBounce, jumpHeld, wasGrounded;
@@ -43,10 +46,37 @@ namespace Lumi
             var bodyRoot = new GameObject("Body").transform;
             bodyRoot.SetParent(g.transform, false);
             p.body = bodyRoot;
-            var model = U.Model("Models/Lumi", bodyRoot);
-            p.hasModel = model != null;
-            if (!p.hasModel) U.Shape(PrimitiveType.Sphere, bodyRoot, new Vector3(0, 0.55f, 0), new Vector3(0.8f, 1.1f, 0.8f), new Color(1f, 0.75f, 0.85f));
+            // Lumi aus Einzelteilen (Export: LumiBody/Flame/Tail/Hand/Foot) – Aufbau wie createLumi in src/models.js, X gespiegelt
+            if (Resources.Load<GameObject>("Models/LumiBody") != null)
+            {
+                p.parts = true;
+                U.Model("Models/LumiBody", bodyRoot);
+                p.flame = p.Part("Flamme", bodyRoot, new Vector3(0, 1.12f, 0), "Models/LumiFlame");
+                p.tail = p.Part("Schal", bodyRoot, new Vector3(-0.12f, 0.9f, -0.34f), "Models/LumiTail");
+                for (int i = 0; i < 2; i++)
+                {
+                    float sx = i == 0 ? 1f : -1f;
+                    p.hands[i] = p.Part("Hand", bodyRoot, new Vector3(sx * 0.52f, 0.55f, 0.05f), "Models/LumiHand");
+                    p.feet[i] = p.Part("Fuss", g.transform, new Vector3(sx * 0.19f, 0.08f, 0.04f), "Models/LumiFoot");
+                }
+                p.hasModel = true;
+            }
+            else
+            {
+                var model = U.Model("Models/Lumi", bodyRoot);
+                p.hasModel = model != null;
+                if (!p.hasModel) U.Shape(PrimitiveType.Sphere, bodyRoot, new Vector3(0, 0.55f, 0), new Vector3(0.8f, 1.1f, 0.8f), new Color(1f, 0.75f, 0.85f));
+            }
+            p.renderers = g.GetComponentsInChildren<Renderer>();
             return p;
+        }
+
+        Transform Part(string name, Transform parent, Vector3 pos, string model)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false); t.localPosition = pos;
+            U.Model(model, t);
+            return t;
         }
 
         void Awake() { if (!cc) cc = GetComponent<CharacterController>(); }
@@ -109,7 +139,7 @@ namespace Lumi
             if (jumpBuffer > 0f && poundWind <= 0f && !pounding)
             {
                 if (Grounded || coyote > 0f) DoJump(JUMP);
-                else if (jumpsLeft > 0) { jumpsLeft--; DoJump(JUMP2); }
+                else if (jumpsLeft > 0) { jumpsLeft--; DoJump(JUMP2); flip = 1f; } // Salto
             }
 
             // Schwerkraft
@@ -132,6 +162,7 @@ namespace Lumi
             else if (Velocity.y < 0f) Velocity.y = -2f; // am Boden kleben (Treppen, Hänge)
 
             hitGround = null;
+            vyBefore = Velocity.y;
             var flags = cc.Move(Velocity * dt);
             wasGrounded = Grounded;
             Grounded = (flags & CollisionFlags.Below) != 0 && Velocity.y <= 0.01f;
@@ -155,7 +186,8 @@ namespace Lumi
 
         void OnLanded()
         {
-            jumpsLeft = 1; airSpinUsed = false; fromBounce = false; squash = 0.25f;
+            jumpsLeft = 1; airSpinUsed = false; fromBounce = false; flip = 0f;
+            squash = Mathf.Min(0.4f, Mathf.Max(0f, -vyBefore) / 50f);
             bool wasPounding = pounding;
             pounding = false; poundWind = 0f;
             var bouncer = Ground ? Ground.GetComponentInParent<LumiBouncer>() : null;
@@ -183,7 +215,7 @@ namespace Lumi
         void TryPound()
         {
             if (Grounded || pounding) return;
-            pounding = true; poundWind = 0.18f; Velocity = Vector3.zero;
+            pounding = true; poundWind = 0.18f; Velocity = Vector3.zero; flip = 0f;
             LumiGame.Sfx("pound");
         }
 
@@ -229,13 +261,60 @@ namespace Lumi
         // ---------- Darstellung ----------
         void Animate(float dt)
         {
-            squash = Mathf.Lerp(squash, 0f, 1f - Mathf.Exp(-8f * dt));
-            float s = Mathf.Max(0.3f, 1f + squash), w = 1f / Mathf.Sqrt(s);
-            body.localScale = new Vector3(w, s, w);
-            if (spinTime > 0f) body.Rotate(0, 1440f * dt, 0, Space.Self);
-            else body.localRotation = Quaternion.Slerp(body.localRotation, Quaternion.identity, 1f - Mathf.Exp(-12f * dt));
+            // wie updateVisual in src/player.js
+            float speed = new Vector2(Velocity.x, Velocity.z).magnitude, t = Time.time;
+            bool walking = Grounded && speed > 0.5f;
+
+            // Stauchen & Strecken: squash > 0 = gestaucht (Landung), < 0 = gestreckt (Absprung)
+            squash += (0f - squash) * Mathf.Min(1f, dt * 10f);
+            float sy = 1f - squash, sxz = 1f + squash * 0.5f;
+            if (!Grounded && Velocity.y > 2f) { sy *= 1.08f; sxz *= 0.95f; }
+            if (pounding && poundWind <= 0f) { sxz = 0.9f; sy = 1.15f; }
+            body.localScale = new Vector3(sxz, sy, sxz);
+
+            // Neigung, Salto, Drehattacke
+            float pitch = walking ? 6.9f : Grounded ? 0f : -5.7f;
+            if (flip > 0f) { flip -= dt * 2.6f; pitch = (1f - Mathf.Max(0f, flip)) * 360f; }
+            if (poundWind > 0f) pitch = (1f - poundWind / 0.18f) * 360f;
+            else if (pounding) pitch = 0f;
+            float yaw = spinTime > 0f ? (1f - spinTime / 0.45f) * 720f : 0f;
+            body.localRotation = Quaternion.Euler(pitch, 0f, 0f) * Quaternion.Euler(0f, yaw, 0f);
+
+            // Laufen: Füße im Schritt, Körper wippt
+            if (walking) walkT += dt * speed * 1.6f;
+            float by = walking ? Mathf.Abs(Mathf.Sin(walkT)) * 0.08f : Grounded ? Mathf.Sin(t * 3f) * 0.02f : 0f;
+            body.localPosition = new Vector3(0f, by, 0f);
+            if (parts)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    float sx = i == 0 ? 1f : -1f, side = i == 0 ? 1f : -1f;
+                    var fp = feet[i].localPosition;
+                    if (walking)
+                    {
+                        fp.z = 0.04f + side * Mathf.Sin(walkT) * 0.22f;
+                        fp.y = 0.08f + Mathf.Max(0f, side * Mathf.Cos(walkT)) * 0.1f;
+                    }
+                    else
+                    {
+                        fp.z += (0.04f - fp.z) * 0.2f;
+                        fp.y = Grounded ? 0.08f : 0f;
+                    }
+                    fp.x = sx * 0.19f;
+                    feet[i].localPosition = fp;
+                    hands[i].localPosition = new Vector3(sx * 0.52f, 0.55f + (Grounded ? Mathf.Sin(walkT) * 0.04f : 0.2f), 0.05f);
+                }
+                // Flamme flackert und weht nach hinten, Schal flattert
+                float fl = 1f + Mathf.Sin(t * 23f) * 0.08f + Mathf.Sin(t * 37f) * 0.05f;
+                flame.localScale = new Vector3(1f / fl, fl * (1f + Mathf.Min(0.5f, speed * 0.03f)), 1f / fl);
+                flame.localRotation = Quaternion.Euler(-Mathf.Min(0.5f, speed * 0.05f) * Mathf.Rad2Deg, 0f, 0f);
+                float tx = Mathf.Sin(t * 10f) * 0.2f + (Grounded ? 0f : -0.4f) - speed * 0.03f, ty = Mathf.Sin(t * 7f) * 0.2f;
+                tail.localRotation = Quaternion.Euler(tx * Mathf.Rad2Deg, -ty * Mathf.Rad2Deg, 0f); // Y gespiegelt (X-Spiegelung)
+            }
+
+            // Blinken bei Unverwundbarkeit
             bool show = invuln <= 0f || Mathf.Repeat(invuln, 0.16f) > 0.08f;
-            foreach (var r in body.GetComponentsInChildren<Renderer>()) r.enabled = show;
+            if (renderers != null) foreach (var r in renderers) if (r) r.enabled = show;
         }
     }
 }

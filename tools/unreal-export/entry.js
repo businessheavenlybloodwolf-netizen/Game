@@ -291,5 +291,31 @@ window.__lumiExportModels = async () => {
   const list = { Lumi: M.createLumi(), Spark: M.createSpark(), Heart: M.createHeart(), Shard: M.createShard(), Checkpoint: M.createCheckpoint(),
     Bouncer: M.createBouncer(), Crate: M.createCrate(), Moonstone: M.createMoonstone(), Key: M.createKey(), Sign: M.createSign() };
   for (const [n, o] of Object.entries(list)) out[n] = await modelGlb(o, n);
+  Object.assign(out, await lumiParts());
   return out;
 };
+
+// Lumi in Einzelteilen für die Animation (wie updateVisual in src/player.js): jedes Teil mit eigenem Drehpunkt.
+//   LumiBody (Körper ohne Flamme/Schal-Ende/Hände, Ursprung = Füße), LumiFlame, LumiTail (Ursprung = Gelenk),
+//   LumiHand, LumiFoot (Ursprung = Mitte; in Unity links/rechts gesetzt). Positionen: siehe createLumi in src/models.js.
+async function lumiParts() {
+  const L = M.createLumi(), u = L.userData;
+  L.updateMatrixWorld(true);
+  const meshesOf = (o) => { const s = []; o.traverse((q) => { if (q.isMesh) s.push(q); }); return s; };
+  const skip = new Set([...meshesOf(u.flame), ...meshesOf(u.tail), ...u.hands.flatMap(meshesOf)]);
+  const at = (o) => new THREE.Matrix4().makeTranslation(-o.matrixWorld.elements[12], -o.matrixWorld.elements[13], -o.matrixWorld.elements[14]);
+  async function part(root, skipSet, inv, name) {
+    const scene = new THREE.Scene();
+    const r = mergeObject(root, skipSet, inv, null, 0);
+    if (!r.meshes.length) return null;
+    r.meshes[0].name = name; scene.add(r.meshes[0]);
+    return toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
+  }
+  return {
+    LumiBody: await part(u.body, skip, u.body.matrixWorld.clone().invert(), 'LumiBody'),
+    LumiFlame: await part(u.flame, null, at(u.flame), 'LumiFlame'),
+    LumiTail: await part(u.tail, null, at(u.tail), 'LumiTail'),
+    LumiHand: await part(u.hands[0], null, at(u.hands[0]), 'LumiHand'),
+    LumiFoot: await part(u.feet[0], null, at(u.feet[0]), 'LumiFoot'),
+  };
+}
