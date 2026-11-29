@@ -188,7 +188,113 @@ namespace Lumi
                 yield return new WaitForSecondsRealtime(0.5f);
                 break;
             }
+            yield return DiagMore(png);
             Application.Quit();
+        }
+
+        // ---------- großer Test (nach Punkt 8): HUD, Partikel, Röhre, Abschluss, Ausscheiden, Speicherdatei, alle Reiche und Bosse ----------
+        int diagErrors;
+        System.Collections.IEnumerator DiagMore(string png)
+        {
+            string P(string n) => png.Replace(".png", "-" + n + ".png");
+            Application.logMessageReceived += (msg, st, type) => { if ((type == LogType.Exception || type == LogType.Error) && diagErrors++ < 25) Debug.Log("[Lumi-Diag] FEHLER: " + msg + " | " + (st ?? "").Split('\n')[0]); };
+            // Spielanzeige mit Funken, Quest, Meldung und Banner
+            Save.sparks = 42; Toast("Test-Meldung", 3f); Banner("Banner-Test", "Untertitel");
+            yield return new WaitForSecondsRealtime(0.6f);
+            ScreenCapture.CaptureScreenshot(P("hud"));
+            yield return new WaitForSecondsRealtime(0.5f);
+            // Partikel: Funken, Mondsplitter, Staub, Druckring
+            Vector3 f0 = Player.Feet;
+            LumiFx.Burst(f0 + Vector3.up * 1.5f + Player.transform.forward * 2f, LumiUi.Hex(0xffe066), 24, speed: 7f, size: 0.8f);
+            LumiFx.Burst(f0 + Vector3.up * 1f + Player.transform.forward * 2f, LumiUi.Hex(0x9ab8ff), 28, speed: 7f, size: 0.9f, life: 1f);
+            LumiFx.Burst(f0, Color.white, 14, speed: 6f, size: 0.7f, add: false, flat: true, life: 0.5f);
+            LumiFx.ShockRing(f0, LumiUi.Cream, 3f);
+            yield return new WaitForSecondsRealtime(0.18f);
+            ScreenCapture.CaptureScreenshot(P("partikel"));
+            yield return new WaitForSecondsRealtime(0.5f);
+            // Ausscheiden: −10 Funken
+            int sp0 = Save.sparks;
+            PlayerDied();
+            yield return new WaitForSecondsRealtime(0.4f);
+            ScreenCapture.CaptureScreenshot(P("ausscheiden"));
+            yield return new WaitForSecondsRealtime(1.6f);
+            Debug.Log($"[Lumi-Diag] Ausscheiden: Funken {sp0} → {Save.sparks}, Herzen {Player.Health}, busy={Busy}");
+            // Speicherdatei: Export + Einlesen (Testordner, nicht Dokumente)
+            Save.Store();
+            string tmp = System.IO.Path.Combine(Application.temporaryCachePath, "lumi-diag-export");
+            string ex = LumiSaveFile.Export(LumiSave.Slot, tmp);
+            var back = ex != null ? LumiSaveFile.Read(ex) : null;
+            Debug.Log($"[Lumi-Diag] Speicherdatei: {(ex != null ? System.IO.Path.GetFileName(ex) : "FEHLT")}, gelesen={(back != null)}, Funken={(back != null ? back.sparks : -1)}");
+            // Röhre benutzen (Animation) → Herausforderung
+            LumiPortal pipe = null;
+            foreach (var p in portals) if (p && p.Pipe && !p.Locked && p.TargetType == "challenge") { pipe = p; break; }
+            if (pipe)
+            {
+                Vector3 pos = pipe.transform.position, away = new Vector3(pos.x, 0, pos.z).normalized;
+                if (away.sqrMagnitude < 0.01f) away = Vector3.forward;
+                Player.ResetAt(pos + away * 2.2f + Vector3.up * 0.3f, Mathf.Atan2(-away.x, -away.z) * Mathf.Rad2Deg);
+                yield return new WaitForSecondsRealtime(1f);
+                StartCoroutine(PipeIn(pipe));
+                yield return new WaitForSecondsRealtime(0.3f);
+                ScreenCapture.CaptureScreenshot(P("roehre-sprung"));
+                yield return new WaitForSecondsRealtime(0.45f);
+                ScreenCapture.CaptureScreenshot(P("roehre-sinken"));
+                yield return new WaitForSecondsRealtime(2.5f);
+                ScreenCapture.CaptureScreenshot(P("level"));
+                Debug.Log($"[Lumi-Diag] nach Röhre: Welt {World} Level {Index} Lumi {Player.transform.position} Fade {LumiHud.FadeA:0.00}");
+                DiagCounts("Level");
+                // Abschluss-Bildschirm
+                LevelCleared();
+                yield return new WaitForSecondsRealtime(3.6f);
+                ScreenCapture.CaptureScreenshot(P("abschluss"));
+                yield return new WaitForSecondsRealtime(0.5f);
+                // zurück ins Reich (aus der Röhre herausspringen)
+                LumiMenu.Instance.Hide(); SetPaused(false); Busy = false;
+                Travel("kingdom", 0);
+                yield return new WaitForSecondsRealtime(0.5f);
+                ScreenCapture.CaptureScreenshot(P("roehre-raus"));
+                yield return new WaitForSecondsRealtime(1.5f);
+                Debug.Log($"[Lumi-Diag] zurück im Reich: Lumi {Player.transform.position} boden={Player.Grounded}");
+            }
+            else Debug.Log("[Lumi-Diag] keine offene Röhre gefunden");
+            // alle Reiche
+            for (int w = 0; w < 8; w++)
+            {
+                Busy = false; SetPaused(false); LumiMenu.Instance.Hide();
+                Load(w, -1, null);
+                yield return new WaitForSecondsRealtime(3f);
+                ScreenCapture.CaptureScreenshot(P($"reich{w}"));
+                yield return new WaitForSecondsRealtime(0.4f);
+                DiagCounts($"Reich {w}");
+            }
+            // alle Bosse: in die Arena stellen → Auftritt (Kino-Kamera) → Kampf
+            for (int w = 0; w < 8; w++)
+            {
+                Busy = false; SetPaused(false); LumiMenu.Instance.Hide();
+                Load(w, LumiSave.BossIndex, null);
+                yield return new WaitForSecondsRealtime(2f);
+                if (boss == null) { Debug.Log($"[Lumi-Diag] Boss {w}: FEHLT"); continue; }
+                Vector3 c = boss.Center, dir = Player.transform.position - c; dir.y = 0;
+                dir = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.back;
+                Player.ResetAt(c + dir * Mathf.Max(3f, boss.ArenaR - 4f) + Vector3.up * 0.5f, Quaternion.LookRotation(-dir).eulerAngles.y);
+                if (LumiCamera.Main) LumiCamera.Main.SnapBehind(Quaternion.LookRotation(-dir).eulerAngles.y);
+                yield return new WaitForSecondsRealtime(0.9f);
+                ScreenCapture.CaptureScreenshot(P($"boss{w}-auftritt"));
+                yield return new WaitForSecondsRealtime(3.5f);
+                ScreenCapture.CaptureScreenshot(P($"boss{w}"));
+                yield return new WaitForSecondsRealtime(0.4f);
+                Debug.Log($"[Lumi-Diag] Boss {w} {boss.Type}: aktiv={boss.Active} hp={boss.Hp}/{boss.MaxHp} Lumi-Herzen={Player.Health} Lumi={Player.transform.position}");
+            }
+            Debug.Log($"[Lumi-Diag] Fehler im Log: {diagErrors}");
+        }
+
+        void DiagCounts(string what)
+        {
+            int anims = FindObjectsByType<LumiAnimProp>(FindObjectsSortMode.None).Length;
+            var gr = FindFirstObjectByType<LumiGrass>();
+            int waves = FindObjectsByType<LumiWaves>(FindObjectsSortMode.None).Length;
+            int ps = FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None).Length;
+            Debug.Log($"[Lumi-Diag] {what}: Gegner {enemies.Count}, bewegte Szenerie {anims}, Gras {(gr ? gr.Count : 0)}, Wellenflächen {waves}, Partikelsysteme {ps}, Zeitrennen {U.Arr(data, "courses").Count}, Funken {SparksTotal}");
         }
 
         public int MoonsWorld => Save.MoonCount(World);

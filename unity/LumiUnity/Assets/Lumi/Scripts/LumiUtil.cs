@@ -185,13 +185,14 @@ namespace Lumi
             }
         }
 
-        public static string Export(int slot)
+        public static string Export(int slot, string folder = null)
         {
             try
             {
-                System.IO.Directory.CreateDirectory(Folder);
+                folder = folder ?? Folder;
+                System.IO.Directory.CreateDirectory(folder);
                 var d = DateTime.Now;
-                string name = $"LUMI-Platz{slot}-{d:yyyy-MM-dd}.lumi-save", path = System.IO.Path.Combine(Folder, name);
+                string name = $"LUMI-Platz{slot}-{d:yyyy-MM-dd}.lumi-save", path = System.IO.Path.Combine(folder, name);
                 string text = "{\"game\":\"LUMI\",\"format\":\"unity-1\",\"exported\":\"" + DateTime.UtcNow.ToString("o") + "\",\"save\":" + JsonUtility.ToJson(LumiSave.Load(slot)) + "}";
                 System.IO.File.WriteAllText(path, text);
                 return path;
