@@ -50,11 +50,11 @@ namespace Lumi
             // Unity-Zylinder sind 2 m hoch (Radius 0,5) – size ist immer die echte Größe in Metern
             g.transform.localScale = type == PrimitiveType.Cylinder || type == PrimitiveType.Capsule ? new Vector3(size.x, size.y / 2f, size.z) : size;
             var col = g.GetComponent<Collider>();
-            if (!collider) UnityEngine.Object.Destroy(col);
+            if (!collider) UnityEngine.Object.DestroyImmediate(col); // sofort, damit GetComponent<Collider>() danach nichts Veraltetes liefert
             else if (type == PrimitiveType.Cylinder && col is CapsuleCollider)
             {
                 // Zylinder bekommt eine echte Zylinder-Kollision statt der runden Kapsel
-                UnityEngine.Object.Destroy(col);
+                UnityEngine.Object.DestroyImmediate(col); // sofort: Aufrufer holen danach GetComponent<Collider>()
                 g.AddComponent<MeshCollider>().sharedMesh = g.GetComponent<MeshFilter>().sharedMesh;
             }
             Tint(g, color);

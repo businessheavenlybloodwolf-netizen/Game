@@ -186,7 +186,9 @@ namespace Lumi
             {
                 if ((c.C - cp).sqrMagnitude > lim * lim) continue;
                 bool near = (c.C - pl).sqrMagnitude < (CELL * 0.75f + 2f) * (CELL * 0.75f + 2f);
-                for (int i = 0; i < c.P.Length; i++)
+                // Wind nur in der Nähe neu berechnen (spart CPU), weiter weg bleiben die Halme in der letzten Lage
+                bool animate = (c.C - cp).sqrMagnitude < (CELL + 14f) * (CELL + 14f);
+                for (int i = 0; animate && i < c.P.Length; i++)
                 {
                     Vector3 p = c.P[i];
                     // Wind wie im Vertex-Shader von grass.js (Web-Koordinaten: x gespiegelt)
@@ -210,7 +212,7 @@ namespace Lumi
                     shear.m01 = dx; shear.m21 = dz; shear.m11 = 1f - Mathf.Sqrt(dx * dx + dz * dz) * 0.35f;
                     c.M[i] = Matrix4x4.Translate(p) * shear * Matrix4x4.Translate(-p) * m;
                 }
-                Graphics.RenderMeshInstanced(rp, blade, 0, c.M, c.M.Length);
+                for (int s0 = 0; s0 < c.M.Length; s0 += 1023) Graphics.RenderMeshInstanced(rp, blade, 0, c.M, Mathf.Min(1023, c.M.Length - s0), s0);
             }
         }
     }
