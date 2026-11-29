@@ -262,6 +262,7 @@ function levelData(g, L, w, i) {
     bound: L.terrain ? L.terrain.bound : null,
     killY: L.killY > -1e5 ? L.killY : null,
     par: L.par ?? null,
+    courses: (L.courses || []).filter(Boolean).map((c) => ({ k: c.k, par: c.par, gate: c.gate ? vec(c.gate) : null, goal: c.goal ? vec(c.goal) : null })),
     grass: { root: hex(th.grassRoot ?? 0x2f7a2c), tip: hex(th.grassTip ?? 0xb6e86a),
       areas: (L.grassAreas || []).filter((a) => !(a.mesh && a.mesh.userData && a.mesh.userData.dyn)).map((a) => ({ k: a.kind, x: r3(a.x), z: r3(a.z), w: r3(a.w || 0), d: r3(a.d || 0), r: r3(a.r || 0), top: r3(a.top ?? 0) })) },
     boss: L.boss ? { type: L.boss.cfg.type, center: vec(L.boss.center), arenaR: L.boss.arenaR, hp: L.boss.maxHp, speed: L.boss.speed, final: !!L.boss.cfg.final } : null,

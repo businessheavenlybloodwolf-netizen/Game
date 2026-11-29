@@ -320,7 +320,7 @@ namespace Lumi
             Busy = true;
             if (level) Destroy(level.gameObject);
             portals.Clear(); npcs.Clear(); enemies.Clear(); crates.Clear(); poundSpots.Clear(); checkpoints.Clear(); hazards.Clear(); boss = null;
-            World = w; Index = i; LevelTime = 0f; SparksHere = 0; SparksTotal = 0;
+            World = w; Index = i; LevelTime = 0f; SparksHere = 0; SparksTotal = 0; course = -1;
             bannerA = bannerB = null;
             Quests = null; lostObj = null; lostState = null;
             pieces.Clear(); rings.Clear(); nests.Clear(); iceAreas.Clear(); ringsRunning = false; allSparksDone = false; sparkMoonId = null; piecesMoonId = null;
@@ -637,6 +637,7 @@ namespace Lumi
             LevelTime += Time.deltaTime;
             if (Quests != null && !LumiDialog.Open) Quests.Update(Time.deltaTime, Player);
             UpdateExtras(Time.deltaTime);
+            UpdateCourses(Time.deltaTime);
             if (lostObj)
             {
                 if (lostState == "carried") { lostObj.transform.position = Player.Feet + Vector3.up * 1.9f; lostObj.transform.rotation = Player.transform.rotation; }
@@ -687,6 +688,7 @@ namespace Lumi
                     break;
                 case PickupType.Heart: Player.Heal(); Sfx("heart"); LumiFx.Burst(pk.transform.position, LumiUi.Hex(0xff6d8a), 8, speed: 3f, size: 0.6f, sparkle: false, mixWhite: false); break;
                 case PickupType.Moon:
+                    if (Index < 0 && pk.Id != null && pk.Id.Length == 3 && pk.Id[0] == 'c' && pk.Id[2] == 'g' && char.IsDigit(pk.Id[1])) FinishCourse(pk.Id[1] - '0');
                     int before = MoonsWorld;
                     if (!Save.moons.Contains(MoonKey(pk.Id))) Save.moons.Add(MoonKey(pk.Id));
                     Save.Store();
@@ -1082,12 +1084,87 @@ namespace Lumi
             Player.ResetAt(respawn, respawnYaw);
         }
 
+        // kein Game Over (main.js playerDied): Lumi verliert bis zu 10 Funken und leuchtet am letzten Checkpoint wieder auf
         public void PlayerDied()
         {
-            Toast(LumiText.T("u.rest"), 2f);
+            if (dying) return;
+            StartCoroutine(DieRoutine());
+        }
+        bool dying;
+        System.Collections.IEnumerator DieRoutine()
+        {
+            dying = true; Busy = true;
+            Sfx("die");
+            LumiFx.Burst(Player.Feet + Vector3.up * 0.6f, LumiUi.Hex(0xffc070), 20, speed: 5f, size: 0.7f, sparkle: false);
+            int lost = Mathf.Min(10, Save.sparks);
+            Save.sparks -= lost; Save.Store();
+            Toast(lost > 0 ? LumiText.T("ui.lostSparks", "n", lost) : LumiText.T("u.rest"), 2f);
+            course = -1;
+            float t = 0f; var tr = Player.transform;
+            while (t < 1.4f)
+            {
+                t += Time.deltaTime;
+                tr.localScale = Vector3.one * Mathf.Max(0.01f, 1f - t / 0.5f);
+                if (t > 0.9f) LumiHud.FadeA = Mathf.Clamp01((t - 0.9f) / 0.3f);
+                yield return null;
+            }
+            tr.localScale = Vector3.one;
             OnRespawn();
             Player.Health = Player.MaxHealth;
             Player.ResetAt(respawn, respawnYaw);
+            if (LumiCamera.Main) LumiCamera.Main.SnapBehind(respawnYaw);
+            Busy = false; dying = false; fadeOut = true;
+        }
+
+        // ---------- Zeitrennen in der offenen Welt (main.js startCourse/finishCourse) ----------
+        int course = -1; float courseT, coursePar;
+        public float? CourseTime => course >= 0 ? courseT : (float?)null;
+        void UpdateCourses(float dt)
+        {
+            if (Index >= 0 || !Player) return;
+            if (course >= 0) courseT += dt;
+            Vector3 f = Player.Feet;
+            foreach (var cv in U.Arr(data, "courses"))
+            {
+                var c = U.Obj(cv); var gv = U.Get(c, "gate");
+                if (gv == null) continue;
+                int k = (int)U.Num(c, "k");
+                if (course == k && courseT < 3f) continue;
+                Vector3 g = U.Vec(gv);
+                if (Mathf.Abs(f.y - g.y) < 2.5f && Flat(f, g) < 2.2f)
+                {
+                    course = k; courseT = 0f; coursePar = (float)U.Num(c, "par", 60);
+                    Sfx("checkpoint");
+                    Banner(LumiText.LevelName(World, k), $"{LumiText.T("ui.challenge")} · ⏱ {LumiText.T("ui.par")}: {Fmt(coursePar)}");
+                    bannerT = bannerDur = 2.2f;
+                }
+            }
+        }
+        static string Fmt(float s) => $"{Mathf.FloorToInt(s / 60)}:{Mathf.FloorToInt(s % 60):00}";
+        void FinishCourse(int k)
+        {
+            var r = Save.Rec(World, k);
+            bool timed = course == k;
+            if (!timed && r.done) return;
+            r.done = true;
+            if (timed)
+            {
+                r.time = r.time > 0 ? Mathf.Min(r.time, courseT) : courseT;
+                if (courseT <= coursePar) { r.medal = true; Toast($"⏱ {LumiText.T("ui.medal")}", 3f); }
+                Banner(LumiText.T("ui.cleared", "name", LumiText.LevelName(World, k)), $"⏱ {Fmt(courseT)}");
+                bannerT = bannerDur = 2.4f;
+            }
+            course = -1;
+            Sfx("clear");
+            Save.Store();
+        }
+
+        /// Bestzeit/Medaille für die Beschriftung von Röhren und Zeitrennen
+        public string RecordText(int w, int i)
+        {
+            var r = Save.recs.Find(x => x.key == $"W{w}_{i}");
+            if (r == null || r.time <= 0f) return null;
+            return $"⏱ {Fmt(r.time)}" + (r.medal ? " ★" : "");
         }
 
         public void Toast(string text, float seconds = 2.5f) { toast = text; toastT = seconds; Debug.Log("[Lumi] " + text); }
@@ -1146,7 +1223,8 @@ namespace Lumi
             y = LumiHud.Pill(y, LumiIcons.Star(), Save.sparks.ToString(), SparksTotal > 0 ? $"{SparksHere}/{SparksTotal}" : null, k, sparkPop);
             y = LumiHud.Pill(y, LumiIcons.Moon(true), MoonsWorld.ToString(), Index < 0 ? LumiText.T("u.bossGateAt", "n", BossReq) : null, k, 0f);
             y = LumiHud.Shards(y, Save.BossCount, k);
-            if (Index >= 0 && !Busy) y = LumiHud.Pill(y, null, $"{Mathf.FloorToInt(LevelTime / 60)}:{Mathf.FloorToInt(LevelTime % 60):00}", null, k, 0f, 0.75f);
+            if (Index >= 0 && !Busy) y = LumiHud.Pill(y, null, "⏱ " + Fmt(LevelTime), Par > 0 && !BossLevel ? Fmt(Par) : null, k, 0f, 0.75f);
+            else if (course >= 0) y = LumiHud.Pill(y, null, "⏱ " + Fmt(courseT), Fmt(coursePar), k, 0f, 0.75f);
             if (sparkPop > 0f) sparkPop -= Time.unscaledDeltaTime;
             if (Quests != null && Quests.Active != null && !LumiMenu.Open)
             {
@@ -1176,7 +1254,7 @@ namespace Lumi
 
         IEnumerable<(string, Vector3, Color)> Signs()
         {
-            foreach (var p in portals) if (p) yield return (p.Label, p.LabelPos, p.Locked ? Color.gray : p.TargetType == "bonus" ? new Color(1f, 0.82f, 0.25f) : new Color(0.44f, 0.91f, 0.85f));
+            foreach (var p in portals) if (p) yield return (p.Label2 != null ? p.Label + "\n" + p.Label2 : p.Label, p.LabelPos, p.Locked ? Color.gray : p.TargetType == "bonus" ? new Color(1f, 0.82f, 0.25f) : new Color(0.44f, 0.91f, 0.85f));
             foreach (var n in npcs) if (n) yield return (n.Label, n.LabelPos, new Color(1f, 0.9f, 0.47f));
             if (hasShip) yield return ("Leuchtfeder – " + LumiText.T("ui.travel") + " (E)", shipPos + Vector3.up * 2.5f, new Color(1f, 0.85f, 0.5f));
         }

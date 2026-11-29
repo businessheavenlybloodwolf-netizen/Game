@@ -1,4 +1,4 @@
-// Gemeinsame Hilfen: Umrechnung Web-Spiel → Unity, JSON-Lesen, einfache Formen.
+﻿// Gemeinsame Hilfen: Umrechnung Web-Spiel → Unity, JSON-Lesen, einfache Formen.
 // Web-Spiel: Meter, Y oben, rechtshändig. Unity: Meter, Y oben, linkshändig.
 // glTFast spiegelt beim Import die X-Achse – genau dieselbe Umrechnung steht hier an EINER Stelle.
 using System;
@@ -173,6 +173,61 @@ namespace Lumi
     // Spielstand – 3 Speicherplätze wie im Web-Spiel (JSON-Dateien im Benutzerordner).
     // Platz 1 = lumi-save.json (ältere Spielstände bleiben gültig), Platz 2/3 = lumi-save-2.json / -3.json
     [Serializable]
+    /// Speicherstand als Datei (main.js exportSave/importSave): Dokumente\LUMI\LUMI-Platz1-JJJJ-MM-TT.lumi-save
+    public static class LumiSaveFile
+    {
+        public static string Folder
+        {
+            get
+            {
+                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                return System.IO.Path.Combine(string.IsNullOrEmpty(docs) ? Application.persistentDataPath : docs, "LUMI");
+            }
+        }
+
+        public static string Export(int slot)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(Folder);
+                var d = DateTime.Now;
+                string name = $"LUMI-Platz{slot}-{d:yyyy-MM-dd}.lumi-save", path = System.IO.Path.Combine(Folder, name);
+                string text = "{\"game\":\"LUMI\",\"format\":\"unity-1\",\"exported\":\"" + DateTime.UtcNow.ToString("o") + "\",\"save\":" + JsonUtility.ToJson(LumiSave.Load(slot)) + "}";
+                System.IO.File.WriteAllText(path, text);
+                return path;
+            }
+            catch (Exception e) { Debug.LogWarning("[Lumi] Export fehlgeschlagen: " + e.Message); return null; }
+        }
+
+        public static string Newest()
+        {
+            try
+            {
+                if (!System.IO.Directory.Exists(Folder)) return null;
+                string best = null; DateTime bt = DateTime.MinValue;
+                foreach (var f in System.IO.Directory.GetFiles(Folder, "*.lumi-save"))
+                { var t = System.IO.File.GetLastWriteTimeUtc(f); if (t > bt) { bt = t; best = f; } }
+                return best;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// Liest eine Speicherdatei; null, wenn es keine gültige LUMI-Datei (Unity-Format) ist
+        public static LumiSave Read(string path)
+        {
+            try
+            {
+                string text = System.IO.File.ReadAllText(path);
+                if (!(MiniJson.Parse(text) is Dictionary<string, object> o) || U.Str(o, "game") != "LUMI" || !U.Str(o, "format").StartsWith("unity")) return null;
+                int i = text.IndexOf("\"save\":", StringComparison.Ordinal), j = text.LastIndexOf('}');
+                if (i < 0 || j <= i) return null;
+                var sv = JsonUtility.FromJson<LumiSave>(text.Substring(i + 7, j - i - 7));
+                return sv != null && sv.moons != null ? sv : null;
+            }
+            catch (Exception) { return null; }
+        }
+    }
+
     public class LumiSave
     {
         public const int Slots = 3;

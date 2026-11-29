@@ -125,6 +125,7 @@ namespace Lumi
         }
 
         public string Label => Locked ? Title + "  (" + LumiText.T("u.lockedTag") + ")" : Title;
+        public string Label2 => TargetType == "challenge" && LumiGame.Instance ? LumiGame.Instance.RecordText(LumiGame.Instance.World, TargetIndex) : null;
         public Vector3 LabelPos => transform.position + Vector3.up * ((Pipe ? Top : 0f) + 3f);
 
         void Update() { if (Pipe && swirl) swirl.Rotate(0, 86f * Time.deltaTime, 0, Space.Self); }

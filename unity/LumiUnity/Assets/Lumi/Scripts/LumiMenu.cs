@@ -127,6 +127,24 @@ namespace Lumi
                     break;
                 case Page.SlotActions:
                     items.Add(new Item { Label = LumiText.T("ui.play"), Activate = () => { G.UseSlot(slotSel); G.EnterKingdom(G.Save.lastWorld); } });
+                    items.Add(new Item { Label = LumiText.T("ui.exportSave"), Info = LumiText.T("ui.saveInfo") + "  →  " + LumiSaveFile.Folder, Activate = () => {
+                        if (slotSel == LumiSave.Slot) G.Save.Store();
+                        string path = LumiSaveFile.Export(slotSel);
+                        G.Toast(path != null ? LumiText.T("ui.exported") + "  " + System.IO.Path.GetFileName(path) : LumiText.T("ui.exportFail"), 4f);
+                        Show(Page.SlotActions, 1);
+                    } });
+                    items.Add(new Item { Label = LumiText.T("ui.importSave"), Info = LumiSaveFile.Folder, Activate = () => {
+                        var f = LumiSaveFile.Newest();
+                        var sv = f != null ? LumiSaveFile.Read(f) : null;
+                        if (sv == null) { G.Toast(LumiText.T("ui.importBad"), 3f); LumiGame.Sfx("hurt"); return; }
+                        int target = slotSel;
+                        Confirm(LumiText.T("ui.importConfirm") + "\n" + System.IO.Path.GetFileName(f) + "   ☾ " + sv.MoonCountAll(), () => {
+                            sv.Store(target);
+                            if (target == LumiSave.Slot) G.Save = LumiSave.Load(target);
+                            G.Toast(LumiText.T("ui.importSave") + " ✓", 2.5f);
+                            Show(Page.Slots, target - 1);
+                        }, () => Show(Page.SlotActions, 2), true);
+                    } });
                     for (int m = 1; m <= LumiSave.Slots; m++)
                     {
                         if (m == slotSel) continue;
