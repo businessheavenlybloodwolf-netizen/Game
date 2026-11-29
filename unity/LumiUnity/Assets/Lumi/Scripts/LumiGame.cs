@@ -1,4 +1,4 @@
-// Spielregeln + Level-Bauer. Startet von selbst (keine Szene nötig), liest Resources/Data/<Level>.json
+﻿// Spielregeln + Level-Bauer. Startet von selbst (keine Szene nötig), liest Resources/Data/<Level>.json
 // (aus dem Web-Spiel exportiert), stellt die importierte Szenerie (Resources/Levels/<Level>) auf und erzeugt alle Objekte.
 using System;
 using System.Collections.Generic;
@@ -593,19 +593,35 @@ namespace Lumi
                 {
                     if (p.TargetType != parts[0] || (parts[0] == "challenge" && parts.Length > 1 && p.TargetIndex.ToString() != parts[1])) continue;
                     respawn = p.Pipe ? p.transform.position + Vector3.up * (p.Top + 0.3f) : p.transform.position + p.transform.forward * 3f;
+                    if (p.Pipe)
+                    {
+                        // aus der Röhre herausspringen, Richtung Startpunkt (≈ Inselmitte)
+                        Vector3 dir = U.XYZ(sp) - p.transform.position; dir.y = 0;
+                        dir = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.forward;
+                        pipeLaunch = dir * 3.2f + Vector3.up * 13f;
+                        respawnYaw = Quaternion.LookRotation(dir).eulerAngles.y;
+                    }
                     break;
                 }
             }
             Player.GravityMul = (float)U.Num(data, "gravity", 1);
             Player.Health = Player.MaxHealth;
             Player.ResetAt(respawn, respawnYaw);
+            if (pipeLaunch.HasValue)
+            {
+                Player.Launch(pipeLaunch.Value);
+                pipeLaunch = null;
+            }
+            pipeExit = false;
         }
+        Vector3? pipeLaunch;
 
         // ---------- Laufzeit ----------
         void Update()
         {
             if (Screen.width != lastW || Screen.height != lastH) { lastW = Screen.width; lastH = Screen.height; LumiGraphics.Apply(cam); }
             if (toastT > 0f) toastT -= Time.unscaledDeltaTime;
+            if (fadeOut && !Busy) { LumiHud.FadeA -= Time.unscaledDeltaTime * 3f; if (LumiHud.FadeA <= 0f) { LumiHud.FadeA = 0f; fadeOut = false; } }
             if (bannerT > 0f) bannerT -= Time.unscaledDeltaTime;
 
             // Esc/Start öffnet das Menü (LumiMenu)
@@ -658,6 +674,7 @@ namespace Lumi
             {
                 case PickupType.Spark:
                     SparksHere++; Save.sparks++; Sfx("spark"); sparkPop = 0.25f;
+                    LumiFx.Burst(pk.transform.position, LumiUi.Hex(0xffe066), 6, speed: 3f, size: 0.5f, life: 0.5f);
                     if (sparkMoonId != null && !allSparksDone && SparksTotal > 0 && SparksHere >= SparksTotal)
                     {
                         allSparksDone = true;
@@ -667,7 +684,7 @@ namespace Lumi
                     }
                     if (Save.sparks % 50 == 0) Player.Heal();
                     break;
-                case PickupType.Heart: Player.Heal(); Sfx("heart"); break;
+                case PickupType.Heart: Player.Heal(); Sfx("heart"); LumiFx.Burst(pk.transform.position, LumiUi.Hex(0xff6d8a), 8, speed: 3f, size: 0.6f, sparkle: false, mixWhite: false); break;
                 case PickupType.Moon:
                     int before = MoonsWorld;
                     if (!Save.moons.Contains(MoonKey(pk.Id))) Save.moons.Add(MoonKey(pk.Id));
@@ -675,6 +692,7 @@ namespace Lumi
                     ShipReadyHint(before);
                     Toast($"{LumiText.T("ui.moonstone")}  {MoonsWorld} {LumiText.T("ui.moonstones")}");
                     Sfx("moon");
+                    LumiFx.Burst(pk.transform.position, LumiUi.Hex(0x9ab8ff), 28, speed: 7f, size: 0.9f, life: 1f);
                     foreach (var p in portals) if (p.TargetType == "boss" && p.Locked && MoonsWorld >= BossReq) { p.Locked = false; p.Refresh(); Toast(LumiText.T("ui.gateOpen"), 3f); }
                     break;
                 case PickupType.Key:
@@ -682,10 +700,12 @@ namespace Lumi
                     Save.Store();
                     Toast(LumiText.T("ui.keyFound"), 3.5f);
                     Sfx("key");
+                    LumiFx.Burst(pk.transform.position, LumiUi.Hex(0xffe066), 24, speed: 7f, size: 0.8f);
                     break;
                 case PickupType.Goal:
                     int before2 = MoonsWorld;
                     if (!Save.moons.Contains(MoonKey("goal"))) Save.moons.Add(MoonKey("goal"));
+                    LumiFx.Burst(pk.transform.position, LumiUi.Hex(0x9ff4ff), 30, speed: 9f, size: 0.8f, life: 1f);
                     Save.Store();
                     ShipReadyHint(before2);
                     LevelCleared();
@@ -708,6 +728,7 @@ namespace Lumi
             c.Active = true;
             respawn = c.transform.position; respawnYaw = c.Yaw;
             Sfx("checkpoint");
+            LumiFx.Burst(c.transform.position + Vector3.up * 2f, LumiUi.Hex(0xffc070), 12, speed: 3f, size: 0.6f, sparkle: false, mixWhite: false);
         }
 
         public void OnSpin(LumiPlayer p)
@@ -794,6 +815,7 @@ namespace Lumi
 
         void UpdateExtras(float dt)
         {
+            AmbientFx(dt);
             Vector3 f = Player.Feet, pc = f + Vector3.up * 0.6f; float t = LevelTime;
             // Mondfunken
             int got = 0; foreach (var pc2 in pieces) if (pc2.Taken) got++;
@@ -888,6 +910,54 @@ namespace Lumi
             }
         }
 
+        /// Flügel-Gelenke je Gegnertyp aus dem Export (data.enemyRig), Web-Koordinaten → Unity (X gespiegelt)
+        public List<Vector3> EnemyWings(string type)
+        {
+            var l = new List<Vector3>();
+            var rig = U.Obj(data, "enemyRig");
+            var r = rig != null ? U.Obj(rig, type) : null;
+            if (r != null) foreach (var v in U.Arr(r, "wings")) l.Add(U.Vec(v));
+            return l;
+        }
+
+        // Umgebungspartikel je Welt (world.js AMB) + Schnee/Blasen
+        float ambAcc;
+        void AmbientFx(float dt)
+        {
+            if (!Player || Paused || LumiFx.Rate <= 0f) return;
+            string id = U.Str(data, "worldId", "");
+            var th = U.Obj(data, "theme");
+            Color c = Color.white; bool sparkle = true, add = true; float size = 0.3f, speed = 0.3f;
+            bool have = true;
+            switch (id)
+            {
+                case "meadow": c = LumiUi.Hex(0xfff6a0); sparkle = false; size = 0.25f; speed = 0.4f; break;
+                case "crystal": c = LumiUi.Hex(0x9ff4ff); size = 0.35f; break;
+                case "lava": c = LumiUi.Hex(0xffa040); size = 0.3f; speed = 1.2f; break;
+                case "desert": c = LumiUi.Hex(0xffe0a0); sparkle = false; add = false; size = 0.6f; speed = 0.6f; break;
+                case "fog": c = LumiUi.Hex(0xb8a0ff); sparkle = false; add = false; size = 1.6f; speed = 0.25f; break;
+                case "sky": c = Color.white; size = 0.25f; break;
+                default: have = false; break;
+            }
+            Vector3 p = Player.Feet;
+            if (have && UnityEngine.Random.value < dt * 14f * LumiFx.Rate)
+            {
+                float a = UnityEngine.Random.value * Mathf.PI * 2, rr = 4 + UnityEngine.Random.value * 22;
+                float x = p.x + Mathf.Cos(a) * rr, z = p.z + Mathf.Sin(a) * rr, y = p.y;
+                if (Physics.Raycast(new Vector3(x, p.y + 30f, z), Vector3.down, out var hit, 80f, ~(1 << 2), QueryTriggerInteraction.Ignore)) y = hit.point.y;
+                y += 0.5f + UnityEngine.Random.value * 3f;
+                LumiFx.Burst(new Vector3(x, y, z), c, 1, speed: speed, up: 0.3f, size: size, add: add, sparkle: sparkle, mixWhite: false,
+                    gravity: id == "lava" ? 0.8f : 0.05f, life: 3.5f, drag: 0.3f);
+            }
+            bool snow = th != null && U.Bool(th, "snow"), bubbles = th != null && U.Bool(th, "bubbles");
+            if ((snow || bubbles) && UnityEngine.Random.value < dt * 25f * LumiFx.Rate)
+            {
+                var pos = new Vector3(p.x + (UnityEngine.Random.value - 0.5f) * 30, p.y + (snow ? 12 : -6), p.z + (UnityEngine.Random.value - 0.5f) * 30);
+                if (snow) LumiFx.Burst(pos, Color.white, 1, speed: 0.3f, size: 0.25f, add: false, gravity: -1.2f, life: 6f, drag: 0f);
+                else LumiFx.Burst(pos, LumiUi.Hex(0xbff8ff), 1, speed: 0.3f, size: 0.3f, add: false, gravity: 1.5f, life: 6f, drag: 0f);
+            }
+        }
+
         public LumiEnemy SpawnEnemy(string type, Vector3 at, float range)
         {
             string model = null;
@@ -913,12 +983,48 @@ namespace Lumi
                     Sfx("hurt");
                     return;
                 }
-                Travel(p.TargetType, p.TargetIndex);
+                if (p.Pipe) StartCoroutine(PipeIn(p)); else Travel(p.TargetType, p.TargetIndex);
                 return;
             }
             foreach (var n in npcs) if (n && Vector3.Distance(n.transform.position, f) < 3f) { Talk(n); return; }
             if (NearShip(f)) { LumiMenu.Instance.ShowTravel(); Sfx("talk"); }
         }
+
+        // Röhre (main.js state 'pipe'): auf den Rand hüpfen, hineinsinken und schrumpfen, ausblenden, dann das Level laden
+        System.Collections.IEnumerator PipeIn(LumiPortal p)
+        {
+            Busy = true;
+            Sfx("jump");
+            Vector3 from = Player.transform.position, top = p.transform.position + Vector3.up * p.Top;
+            var vis = Player.VisualRoot;
+            float t = 0f; bool sank = false;
+            while (t < 1.2f)
+            {
+                t += Time.deltaTime;
+                if (t < 0.45f)
+                {
+                    float k = t / 0.45f;
+                    Player.transform.position = Vector3.Lerp(from, top, k) + Vector3.up * Mathf.Sin(k * Mathf.PI) * 1.6f;
+                    Vector3 d = top - from; d.y = 0; if (d.sqrMagnitude > 0.01f) Player.transform.rotation = Quaternion.LookRotation(d);
+                }
+                else
+                {
+                    if (!sank) { sank = true; Sfx("pound"); LumiFx.Burst(top + Vector3.up * 0.3f, LumiUi.Hex(0x9ff4ff), 18, speed: 4f, size: 0.6f); }
+                    float k = Mathf.Min(1f, (t - 0.45f) / 0.6f);
+                    Player.transform.position = top - Vector3.up * k * 1.7f;
+                    if (vis) vis.localScale = Vector3.one * (1f - k * 0.45f);
+                    Player.transform.Rotate(0, Time.deltaTime * 8f * Mathf.Rad2Deg, 0);
+                    if (t > 0.85f) LumiHud.FadeA = Mathf.Clamp01((t - 0.85f) / 0.3f);
+                }
+                yield return null;
+            }
+            if (vis) vis.localScale = Vector3.one;
+            Busy = false;
+            pipeExit = true;
+            Travel(p.TargetType, p.TargetIndex);
+            LumiHud.FadeA = 1f; fadeOut = true;
+        }
+        bool pipeExit, fadeOut;
 
         public void Travel(string type, int idx)
         {

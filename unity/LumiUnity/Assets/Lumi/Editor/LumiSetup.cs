@@ -1,4 +1,4 @@
-// Einrichtung im Editor – per Menü "Lumi" oder automatisch aus Build-LumiUnity.ps1 (Batch-Modus):
+﻿// Einrichtung im Editor – per Menü "Lumi" oder automatisch aus Build-LumiUnity.ps1 (Batch-Modus):
 //   1. Pakete (HDRP, glTFast)          → Lumi > 1. Pakete installieren
 //   2. HDRP + DLSS/FSR/STP + DX12/Vulkan → Lumi > 2. Grafik einrichten
 //   3. Level aus dem Web-Export kopieren → Lumi > 3. Level importieren
@@ -158,6 +158,19 @@ namespace Lumi.EditorTools
                 var lit = new Material(Shader.Find("HDRP/Lit"));
                 HDMaterial.ValidateMaterial(lit);
                 AssetDatabase.CreateAsset(lit, litPath);
+            }
+            // Partikel: HDRP/Unlit, transparent, beidseitig, additiv bzw. Alpha-Mischung (LumiFx.Burst)
+            foreach (var (pname, blend) in new[] { ("LumiParticleAdd", 1f), ("LumiParticle", 0f) })
+            {
+                string pp = Root + "/Resources/" + pname + ".mat";
+                if (AssetDatabase.LoadAssetAtPath<Material>(pp)) continue;
+                var pm = new Material(Shader.Find("HDRP/Unlit"));
+                pm.SetFloat("_SurfaceType", 1f); pm.SetFloat("_BlendMode", blend);
+                pm.SetFloat("_DoubleSidedEnable", 1f); pm.SetFloat("_ZWrite", 0f); pm.SetFloat("_TransparentZWrite", 0f);
+                pm.SetFloat("_EnableFogOnTransparent", 1f);
+                pm.SetFloat("_EmissiveExposureWeight", 0f);
+                HDMaterial.ValidateMaterial(pm);
+                AssetDatabase.CreateAsset(pm, pp);
             }
             Log("HDRP eingerichtet: Raytracing, SSGI, SSR, volumetrischer Nebel, dynamische Auflösung mit DLSS/FSR 2/STP.");
 #else

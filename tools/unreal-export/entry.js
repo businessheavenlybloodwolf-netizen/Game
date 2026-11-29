@@ -224,7 +224,7 @@ function levelData(g, L, w, i) {
     name: i < 0 ? g.t(`worlds.${w}.name`) : g.levelName(w, i),
     music: L.worldDef.music, gravity: L.gravity,
     theme: { skyTop: hex(th.skyTop), skyHorizon: hex(th.skyHorizon), skyBottom: hex(th.skyBottom), fog: hex(th.fog), fogNear: th.fogNear, fogFar: th.fogFar,
-      sunDir: th.sunDir || [0.5, 0.8, 0.3], sunColor: hex(th.sunLight || 0xfff1d6), sunI: th.sunI ?? 2.6, hemiSky: hex(th.hemiSky), hemiGround: hex(th.hemiGround), hemiI: th.hemiI ?? 1.6 },
+      sunDir: th.sunDir || [0.5, 0.8, 0.3], sunColor: hex(th.sunLight || 0xfff1d6), sunI: th.sunI ?? 2.6, hemiSky: hex(th.hemiSky), hemiGround: hex(th.hemiGround), hemiI: th.hemiI ?? 1.6, snow: !!th.snow, bubbles: !!th.bubbles },
     spawn: { ...L.spawnPoint },
     checkpoints: L.checkpoints.map((c) => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw })),
     sparks: L.sparks.map((s) => vec({ x: s.pos.x, y: s.base ?? s.pos.y, z: s.pos.z })),
@@ -319,6 +319,44 @@ function prepareBossParts(B) {
   return out;
 }
 
+// Gegner je Typ: Körper (ohne Flügel) im Wurzel-Raum, jeder Flügel um sein Gelenk; Gelenkpunkte → data.enemyRig
+function prepareEnemyParts(L) {
+  const geo = [], rig = {};
+  const meshesOf = (o) => { const s = []; o.traverse((q) => { if (q.isMesh) s.push(q); }); return s; };
+  const done = new Set();
+  for (const e of L.enemies) {
+    if (done.has(e.type)) continue;
+    done.add(e.type);
+    const m = e.mesh, u = m.userData || {}, keep = [m.position.clone(), m.rotation.clone(), m.visible, m.scale.clone()];
+    const wings = u.wings || [];
+    const bodyKeep = u.body ? [u.body.scale.clone(), u.body.rotation.clone()] : null;
+    const wingKeep = wings.map((w) => w.rotation.clone());
+    m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.visible = true;
+    if (u.body) { u.body.scale.set(1, 1, 1); u.body.rotation.set(0, 0, 0); }
+    for (const w of wings) w.rotation.set(0, 0, 0);
+    m.updateMatrixWorld(true);
+    const inv = m.matrixWorld.clone().invert();
+    const skip = new Set(wings.flatMap(meshesOf));
+    const body = mergeObject(m, skip.size ? skip : null, inv, null, 0);
+    if (body.meshes.length) geo.push(['Enemy_' + e.type, body.meshes]);
+    if (wings.length) {
+      const r = { wings: [] };
+      wings.forEach((w, j) => {
+        const p = new THREE.Vector3(); w.getWorldPosition(p); m.worldToLocal(p);
+        r.wings.push(vec({ x: p.x, y: p.y, z: p.z }));
+        const mat = new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z).multiply(inv);
+        const wm = mergeObject(w, null, mat, null, 0);
+        if (wm.meshes.length) geo.push([`Enemy_${e.type}_Wing${j}`, wm.meshes]);
+      });
+      rig[e.type] = r;
+    }
+    m.position.copy(keep[0]); m.rotation.copy(keep[1]); m.visible = keep[2];
+    if (bodyKeep) { u.body.scale.copy(bodyKeep[0]); u.body.rotation.copy(bodyKeep[1]); }
+    wings.forEach((w, j) => w.rotation.copy(wingKeep[j]));
+  }
+  return { geo, rig };
+}
+
 async function meshesGlb(meshes, name) {
   if (!meshes || !meshes.length) return null;
   const scene = new THREE.Scene();
@@ -334,18 +372,14 @@ window.__lumiExport = async (w, i) => {
   const data = levelData(g, L, w, i);
   const bossParts = L.boss ? prepareBossParts(L.boss) : null; // synchron, bevor das Spiel weiterläuft
   if (bossParts && data.boss) data.boss.parts = bossParts.meta;
+  const enemyParts = prepareEnemyParts(L); // synchron: Körper ohne Flügel + Flügel je Gelenk, in Ruhehaltung
+  data.enemyRig = enemyParts.rig;
   const json = JSON.stringify(data);
   const scene = buildExportScene(L);
   const glb = toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
   // Gegner-Typen dieses Levels (mit Welt-Tönung) und der Boss als eigene Modelle
   const models = {};
-  for (const e of L.enemies) {
-    if (models['Enemy_' + e.type]) continue;
-    const m = e.mesh, keep = [m.position.clone(), m.rotation.clone(), m.visible];
-    m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.visible = true;
-    models['Enemy_' + e.type] = await modelGlb(m, 'Enemy_' + e.type);
-    m.position.copy(keep[0]); m.rotation.copy(keep[1]); m.visible = keep[2];
-  }
+  for (const [name, meshes] of enemyParts.geo) models[name] = await meshesGlb(meshes, name);
   // Figuren (gleiche Reihenfolge wie "npcs" im JSON)
   let k = 0;
   for (const it of L.interactables.filter((x) => x.kind !== 'portal' && x.kind !== 'ship')) {

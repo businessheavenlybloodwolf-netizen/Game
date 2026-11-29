@@ -1,4 +1,4 @@
-// Lumi – Spielfigur. Werte 1:1 aus src/player.js (Meter, Sekunden):
+﻿// Lumi – Spielfigur. Werte 1:1 aus src/player.js (Meter, Sekunden):
 // Laufen 8,6 · Beschleunigung Boden 60 / Luft 26 · Schwerkraft 38 · Sprung 14 · Doppelsprung 12,5 · max. Fall 32 · Stampfen 34.
 // Gerechnet wird wie im Web-Spiel in festen 1/120-s-Schritten.
 using UnityEngine;
@@ -143,8 +143,8 @@ namespace Lumi
             // Springen (Puffer + Coyote-Zeit + Doppelsprung)
             if (jumpBuffer > 0f && poundWind <= 0f && !pounding)
             {
-                if (Grounded || coyote > 0f) DoJump(JUMP);
-                else if (jumpsLeft > 0) { jumpsLeft--; DoJump(JUMP2); flip = 1f; } // Salto
+                if (Grounded || coyote > 0f) { DoJump(JUMP); LumiFx.Burst(Feet, Color.white, 5, speed: 2f, size: 0.5f, add: false, flat: true, life: 0.4f); }
+                else if (jumpsLeft > 0) { jumpsLeft--; DoJump(JUMP2); flip = 1f; LumiFx.Burst(Feet, LumiUi.Hex(0xffd58a), 8, speed: 3f, size: 0.4f, life: 0.5f, mixWhite: false); } // Salto
             }
 
             // Schwerkraft
@@ -197,7 +197,13 @@ namespace Lumi
             pounding = false; poundWind = 0f;
             var bouncer = Ground ? Ground.GetComponentInParent<LumiBouncer>() : null;
             if (bouncer) { bouncer.Boing(); Bounce(bouncer.Strength * (wasPounding ? 1.25f : 1f)); return; }
-            if (wasPounding) PoundLand = 0.2f;
+            if (wasPounding)
+            {
+                PoundLand = 0.2f; LumiCamera.Shake(0.35f);
+                LumiFx.ShockRing(Feet, LumiUi.Cream, 3f);
+                LumiFx.Burst(Feet, Color.white, 14, speed: 6f, size: 0.7f, add: false, flat: true, life: 0.5f);
+            }
+            else if (vyBefore < -6f) LumiFx.Burst(Feet, Color.white, 4, speed: 1.5f, size: 0.4f, add: false, flat: true, life: 0.3f);
             if (wasPounding && LumiGame.Instance) LumiGame.Instance.OnPound(this, Feet);
         }
 
@@ -215,6 +221,7 @@ namespace Lumi
             spinTime = 0.45f; spinCd = 0.55f;
             if (!Grounded) { airSpinUsed = true; if (Velocity.y < 4f) Velocity.y = 4f; }
             LumiGame.Sfx("spin");
+            LumiFx.Burst(Feet + Vector3.up * 0.6f, LumiUi.Hex(0x9ff0e8), 10, speed: 6f, size: 0.4f, flat: true, life: 0.35f, mixWhite: false);
             if (LumiGame.Instance) LumiGame.Instance.OnSpin(this);
         }
 
@@ -251,6 +258,12 @@ namespace Lumi
             LumiGame.Sfx("hurt");
             if (Health <= 0 && LumiGame.Instance) LumiGame.Instance.PlayerDied();
         }
+
+        /// aus der Röhre herausspringen (main.js enterKingdom: vel = Richtung·3,2 + 13 nach oben)
+        public void Launch(Vector3 v) { Velocity = v; Grounded = false; fromBounce = true; jumpsLeft = 1; LumiGame.Sfx("bounce"); }
+
+        /// Optik-Wurzel (für Röhren-Animation: schrumpfen)
+        public Transform VisualRoot => transform;
 
         public void Heal(int n = 1) { Health = Mathf.Min(MaxHealth, Health + n); }
 

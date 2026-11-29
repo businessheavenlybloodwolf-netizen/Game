@@ -1,4 +1,4 @@
-// Spielanzeige-Bausteine (im Stil der HTML-Version, src/style.css). Weitere Teile folgen im HUD-Punkt der Liste.
+﻿// Spielanzeige-Bausteine (im Stil der HTML-Version, src/style.css). Weitere Teile folgen im HUD-Punkt der Liste.
 using UnityEngine;
 
 namespace Lumi
@@ -20,6 +20,9 @@ namespace Lumi
             LumiUi.Outlined(new Rect(r.x + 24 * k, r.y + 8 * k, w, 36 * k), title, f1, new Color(1f, 0.85f, 0.42f), LumiUi.Brown, TextAnchor.MiddleLeft, 1.5f * k);
             LumiUi.Outlined(new Rect(r.x + 24 * k, r.y + 42 * k, w, 32 * k), goal, f2, Color.white, LumiUi.Brown, TextAnchor.MiddleLeft, 1.5f * k);
         }
+
+        /// Schwarzblende (Röhre, Levelwechsel), gezeichnet von LumiMenu über allem
+        public static float FadeA;
 
         static readonly Color PillFill = new Color(0.157f, 0.078f, 0.196f, 0.45f), PillRim = new Color(1f, 0.945f, 0.839f, 0.85f);
 

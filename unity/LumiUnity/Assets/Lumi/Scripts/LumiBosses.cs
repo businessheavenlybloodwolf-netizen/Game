@@ -1,4 +1,4 @@
-// Die acht Bosse von Lumeria – 1:1 nach src/boss.js (Zustände, Zeiten, Formeln, Hitbox-Zonen).
+﻿// Die acht Bosse von Lumeria – 1:1 nach src/boss.js (Zustände, Zeiten, Formeln, Hitbox-Zonen).
 // Modelle: Hauptteil + bewegliche Teile aus dem Export (Levels/<Level>_Boss, _Boss_<teil>, Ruhelage in data.boss.parts).
 // Koordinaten: alles wird direkt in Unity-Weltkoordinaten gerechnet; Teil-Drehungen wie im Web als Euler XYZ (gespiegelt).
 using System;
@@ -285,7 +285,7 @@ namespace Lumi
             {
                 var p = ArenaPoint(5, ArenaR - 3);
                 G.SpawnEnemy(type, p, 3f);
-                LumiFx.Burst(p + Vector3.up * 0.5f, Hex(0x6a4c99), 12);
+                LumiFx.Burst(p + Vector3.up * 0.5f, Hex(0x6a4c99), 12, add: false);
             }
         }
 
@@ -323,7 +323,7 @@ namespace Lumi
             transform.localScale = Vector3.one * Mathf.Max(0.01f, k);
             yawDeg += dt * (4f + t * 6f) * Mathf.Rad2Deg;
             transform.rotation = Quaternion.Euler(0, yawDeg, 0);
-            if (UnityEngine.Random.value < dt * 20f) LumiFx.Burst(transform.position + Vector3.up * 2f * k, Hex(0x8f78c0), 3);
+            if (UnityEngine.Random.value < dt * 20f) LumiFx.Burst(transform.position + Vector3.up * 2f * k, Hex(0x8f78c0), 3, add: false);
             if (t > 2.5f && state != "dead") Finish();
         }
 
@@ -476,7 +476,7 @@ namespace Lumi
                     if (t > 0.5f / sp) { Pick(p); MakeMarker(hole, 1.8f, Hex(0xd08040), 2f); SetState("warn"); }
                     break;
                 case "warn":
-                    if (UnityEngine.Random.value < dt * 25f) LumiFx.Burst(hole + Vector3.up * 0.3f, Hex(0x8a5a3a), 1);
+                    if (UnityEngine.Random.value < dt * 25f) LumiFx.Burst(hole + Vector3.up * 0.3f, Hex(0x8a5a3a), 1, add: false);
                     if (t > Mathf.Max(0.55f, 1.1f - 0.12f * ph) / sp) { SetState("emerge"); LumiGame.Sfx("crumble"); }
                     break;
                 case "emerge":
@@ -589,7 +589,7 @@ namespace Lumi
                     {
                         float v = (14f + 1.8f * ph) * sp;
                         pos.x += Mathf.Sin(dir) * v * dt; pos.z += Mathf.Cos(dir) * v * dt;
-                        if (UnityEngine.Random.value < dt * 30f) LumiFx.Burst(pos + Vector3.up * 0.3f, Hex(0xc8b8a0), 1);
+                        if (UnityEngine.Random.value < dt * 30f) LumiFx.Burst(pos + Vector3.up * 0.3f, Hex(0xc8b8a0), 1, add: false);
                         foreach (var p in pillars)
                         {
                             if (!p.Alive || Flat(new Vector3(p.X, 0, p.Z), pos) > 2.5f) continue;
@@ -730,7 +730,7 @@ namespace Lumi
                     if (b.T > b.FuseT)
                     {
                         LumiGame.Sfx("boom"); LumiCamera.Shake(0.3f);
-                        LumiFx.Burst(bp, Hex(0xff8a2a), 22);
+                        LumiFx.Burst(bp, Hex(0xff8a2a), 22, add: false);
                         if (Flat(p, bp) < 2.2f + PLAYER_R && Mathf.Abs(p.y - b.Target.y) < 2f) pl.Hurt(bp);
                         Destroy(b.Mesh); bombs.RemoveAt(i);
                     }
@@ -745,7 +745,7 @@ namespace Lumi
                     {
                         Destroy(b.Mesh); bombs.RemoveAt(i);
                         wobble = 0.8f;
-                        LumiFx.Burst(tgt, Hex(0xff8a2a), 26);
+                        LumiFx.Burst(tgt, Hex(0xff8a2a), 26, add: false);
                         TakeHit(tgt, true);
                     }
                 }
@@ -859,7 +859,7 @@ namespace Lumi
                         gp.y = Top + 1.1f;
                         f.St = "stuck"; f.T = 0f;
                         LumiGame.Sfx("pound"); LumiCamera.Shake(0.45f);
-                        LumiFx.Burst(gp, Hex(0xff8a2a), 20);
+                        LumiFx.Burst(gp, Hex(0xff8a2a), 20, add: false);
                         Wave(gp.x, gp.z, 0.45f, 1.5f, 5.5f, Hex(0xff7a2a));
                         if (Flat(pl.Feet, gp) < 1.9f + PLAYER_R && pl.Feet.y < Top + 2.2f) pl.Hurt(gp);
                         PlaceSolid(f.Sol, gp.x, gp.z, 2.2f);
@@ -1109,7 +1109,7 @@ namespace Lumi
                         mound.SetActive(true);
                         mound.transform.position = T_ + Vector3.up * 0.05f;
                         mound.transform.localScale = Vector3.one * (1 + Mathf.Sin(time * 12f) * 0.08f);
-                        if (UnityEngine.Random.value < dt * 30f) LumiFx.Burst(T_ + Vector3.up * 0.2f, Hex(0xd8b070), 1);
+                        if (UnityEngine.Random.value < dt * 30f) LumiFx.Burst(T_ + Vector3.up * 0.2f, Hex(0xd8b070), 1, add: false);
                         if (ph >= 2)
                         {
                             spit -= dt;
@@ -1127,7 +1127,7 @@ namespace Lumi
                         float k = Mathf.Min(1, t / 0.45f);
                         headPos = new Vector3(T_.x, Top - 4 + k * 11, T_.z);
                         Rot(head, x: -Mathf.PI / 4 * (1 - k));
-                        if (t > 0.45f && !burstDone) { burstDone = true; LumiFx.Burst(T_ + Vector3.up * 0.5f, Hex(0xd8b070), 30); }
+                        if (t > 0.45f && !burstDone) { burstDone = true; LumiFx.Burst(T_ + Vector3.up * 0.5f, Hex(0xd8b070), 30, add: false); }
                         if (t > 1.05f)
                         {
                             burstDone = false;
@@ -1145,7 +1145,7 @@ namespace Lumi
                         Rot(head, x: k * 1.5f);
                         if (k >= 1f)
                         {
-                            LumiFx.Burst(D + Vector3.up * 0.5f, Hex(0xd8b070), 20);
+                            LumiFx.Burst(D + Vector3.up * 0.5f, Hex(0xd8b070), 20, add: false);
                             Vector3? tp = null;
                             for (int i = 0; i < 10 && tp == null; i++) { var c = ArenaPoint(2, ArenaR - 3.5f); if (Vector3.Distance(c, pl.Feet) > 4f) tp = c; }
                             tailPos = tp ?? ArenaPoint(2, ArenaR - 3.5f); tailPos.y = Top - 2.5f;
@@ -1200,7 +1200,7 @@ namespace Lumi
             var head = P_("head"); var tail = P_("tail");
             if (head != null) head.T.localScale = head.RestScale * k;
             if (tail != null) tail.T.localScale = tail.RestScale * k;
-            if (UnityEngine.Random.value < dt * 20f) LumiFx.Burst(headPos, Hex(0xd8b070), 3);
+            if (UnityEngine.Random.value < dt * 20f) LumiFx.Burst(headPos, Hex(0xd8b070), 3, add: false);
             if (t > 2.5f && state != "dead") Finish();
         }
     }
@@ -1375,7 +1375,7 @@ namespace Lumi
                 clones.Add(new Clone { Mesh = g, Off = (i == 1 ? 1 : -1) * Mathf.PI * 2 / 3 });
             }
             LumiGame.Sfx("bossroar");
-            LumiFx.Burst(transform.position + Vector3.up * 2, Hex(0x8f78c0), 30);
+            LumiFx.Burst(transform.position + Vector3.up * 2, Hex(0x8f78c0), 30, add: false);
             G.Toast(LumiText.T("hints.boss_fog_clones"), 3.5f);
         }
         static Transform FindDeep(Transform t, string n) { foreach (Transform c in t) { if (c.name == n) return c; var r = FindDeep(c, n); if (r) return r; } return null; }
@@ -1458,7 +1458,7 @@ namespace Lumi
                         {
                             var cp = cl.Mesh.transform.position; cp.y = Top;
                             Wave(cp.x, cp.z, life * 0.8f, 2.5f, 9f, Hex(0x8f78c0));
-                            LumiFx.Burst(cp + Vector3.up * 2, Hex(0x8f78c0), 26);
+                            LumiFx.Burst(cp + Vector3.up * 2, Hex(0x8f78c0), 26, add: false);
                             Destroy(cl.Mesh);
                         }
                         clones.Clear();

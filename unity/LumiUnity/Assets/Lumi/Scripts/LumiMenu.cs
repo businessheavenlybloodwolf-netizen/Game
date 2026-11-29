@@ -417,6 +417,7 @@ namespace Lumi
             GUI.depth = -10;
             float k = Screen.height / 1080f;
             Styles(k);
+            if (LumiHud.FadeA > 0f) Box(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, Mathf.Clamp01(LumiHud.FadeA)));
             if (S.showFps) Text(new Rect(Screen.width - 200 * k, 10 * k, 180 * k, 40 * k), $"{fps:0} FPS", hint, Color.white);
             if (page == Page.None) return;
 
