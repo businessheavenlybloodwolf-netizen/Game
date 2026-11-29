@@ -27,6 +27,10 @@ namespace Lumi
         public bool Alive => state != "dying" && state != "dead";
         public bool Active => state != "wait" && state != "dead" && state != "dying";
         public int Phase => MaxHp - Hp + 1;
+        /// Auftritt läuft (für die Kino-Einstellung der Kamera), Zeit seit Beginn
+        public bool InIntro => state == "intro";
+        public float StateTime => t;
+        public Vector3 ModelPos => model ? model.position : transform.position;
 
         protected string state = "wait";
         protected float t, time, flash, hitCd;

@@ -31,6 +31,7 @@ namespace Lumi
         readonly List<LumiCheckpoint> checkpoints = new List<LumiCheckpoint>();
         readonly List<LumiHazard> hazards = new List<LumiHazard>();
         LumiBossBase boss;
+        public LumiBossBase Boss => boss;
         public LumiQuests Quests;
         // Fundbüro: Brummel liegt irgendwo, wird getragen und bei Glimmling Pip abgegeben
         GameObject lostObj; Vector3 lostHome; string lostState;
