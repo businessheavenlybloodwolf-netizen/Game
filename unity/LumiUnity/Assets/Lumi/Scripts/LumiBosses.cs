@@ -937,7 +937,7 @@ namespace Lumi
         {
             int ph = Phase; float sp = Speed; var body = P_("body");
             // glatter Boden: Lumi auf der Arena rutscht (wie player.js: Beschleunigung 9 statt 60)
-            pl.OnIce = iceOn && pl.Grounded && Flat(pl.Feet, Center) < ArenaR && Mathf.Abs(pl.Feet.y - Top) < 0.6f;
+            pl.OnIceBoss = iceOn && pl.Grounded && Flat(pl.Feet, Center) < ArenaR && Mathf.Abs(pl.Feet.y - Top) < 0.6f;
             switch (state)
             {
                 case "skate":
@@ -1042,12 +1042,12 @@ namespace Lumi
         protected override void OnHit(Vector3 from) => SetState("hit");
         protected override void Cleanup()
         {
-            iceOn = false; if (P) P.OnIce = false;
+            iceOn = false; if (P) P.OnIceBoss = false;
             if (ice) ice.SetActive(false);
             foreach (var b in balls) Destroy(b.Mesh); foreach (var s2 in spikes) Destroy(s2.Mesh);
             balls.Clear(); spikes.Clear();
         }
-        void OnDisable() { if (P) P.OnIce = false; }
+        void OnDisable() { if (P) P.OnIceBoss = false; }
     }
 
     // ======================================================================

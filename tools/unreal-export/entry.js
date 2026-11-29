@@ -231,6 +231,13 @@ function levelData(g, L, w, i) {
     hearts: L.hearts.map((h) => vec({ x: h.pos.x, y: h.base ?? h.pos.y, z: h.pos.z })),
     moons: L.moonstones.map((m) => ({ id: m.id, pos: vec({ x: m.pos.x, y: m.base ?? m.pos.y, z: m.pos.z }) })),
     goal: L.goal ? vec(L.goal.pos) : null,
+    // Mondfunken (5 Stück → Mondsplitter), Ringlauf, Nebelnester, „alle Funken“-Mondsplitter, Eisflächen
+    pieces: L.pieces.map((p) => vec({ x: p.pos.x, y: p.base, z: p.pos.z })),
+    piecesMoon: L.piecesMoon ? { id: L.piecesMoon.id, pos: vec(L.piecesMoon.pos) } : null,
+    rings: L.rings ? { id: L.rings.id, time: L.rings.time, points: L.rings.rings.map((r) => vec(r.pos)) } : null,
+    nests: L.nests.map((n) => ({ id: n.id, pos: vec(n), enemies: n.enemies.map((e) => L.enemies.indexOf(e)) })),
+    sparkMoon: (L.spec.kind === 'normal' || L.spec.kind === 'bonus') ? L.idPrefix + 'm2' : null,
+    ice: L.colliders.filter((c) => c.ice).map((c) => c.type === 'cyl' ? { t: 'cyl', x: c.x, z: c.z, r: c.r, top: c.maxY } : { t: 'box', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, top: c.maxY }),
     key: L.keyItem ? vec({ x: L.keyItem.pos.x, y: L.keyItem.base ?? L.keyItem.pos.y, z: L.keyItem.pos.z }) : null,
     pipes: L.portals.filter((p) => p.pipe).map((p) => ({ x: p.x, y: p.y, z: p.z, top: p.top, target: p.target, name: p.name, locked: !!p.locked })),
     gates: L.portals.filter((p) => !p.pipe).map((p) => ({ x: p.x, y: p.y, z: p.z, target: p.target, name: p.name, locked: !!p.locked })),

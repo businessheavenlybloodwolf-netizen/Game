@@ -1,4 +1,4 @@
-// Pause- und Einstellungsmenü (Esc / Start): Weiterspielen, Einstellungen (Grafik, Audio, Steuerung), Steuerung, Reich, Beenden.
+﻿// Pause- und Einstellungsmenü (Esc / Start): Weiterspielen, Einstellungen (Grafik, Audio, Steuerung), Steuerung, Reich, Beenden.
 // Bedienung: Maus (zeigen, klicken; Pfeile < > ändern), Tastatur (Pfeile/WASD, Enter, Esc, Q/E für Reiter),
 // Controller (Stick/Steuerkreuz, A, B, LB/RB für Reiter, Start).
 using System;
@@ -385,13 +385,32 @@ namespace Lumi
 
         void Box(Rect r, Color c) { var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, white); GUI.color = o; }
 
+        bool panelMode;
         void Text(Rect r, string s, GUIStyle st, Color c)
         {
+            if (panelMode)
+            {
+                float lum = 0.3f * c.r + 0.59f * c.g + 0.11f * c.b;
+                var ink = c.b < 0.7f && c.r > 0.9f && c.g < 0.95f && lum > 0.6f ? LumiUi.Hex(0xa0521e) : LumiUi.Ink; // gelbliche Hinweise → Orange-Braun
+                if (lum > 0.6f) c = new Color(ink.r, ink.g, ink.b, c.a);
+                var o2 = st.normal.textColor; st.normal.textColor = c; GUI.Label(r, s, st); st.normal.textColor = o2;
+                return;
+            }
             var o = st.normal.textColor;
             st.normal.textColor = new Color(0, 0, 0, 0.6f * c.a); GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), s, st);
             st.normal.textColor = c; GUI.Label(r, s, st);
             st.normal.textColor = o;
         }
+
+        static void Button(Rect r, bool on, bool enabled, float k)
+        {
+            if (on) { float g = r.width * 0.02f, gh = r.height * 0.02f; r = new Rect(r.x - g, r.y - gh - 3 * k, r.width + 2 * g, r.height + 2 * gh); }
+            var o = GUI.color; if (!enabled) GUI.color = new Color(1, 1, 1, 0.55f);
+            LumiUi.Panel(r, on ? LumiUi.Gold : LumiUi.CreamBtn, LumiUi.Brown, 16 * k, 3 * k, (on ? 8 : 5) * k, LumiUi.Brown);
+            GUI.color = o;
+        }
+
+        float panelBottom = -1f;
 
         void OnGUI()
         {
@@ -405,6 +424,14 @@ namespace Lumi
             Box(new Rect(0, 0, Screen.width, Screen.height), new Color(0.05f, 0.03f, 0.12f, InTitle ? 0.45f : 0.62f));
             float w = 900 * k, rowH = 54 * k;
             float x = (Screen.width - w) / 2f, y = Screen.height * 0.14f;
+            bool usePanel = page != Page.Title && page != Page.End;
+            if (usePanel)
+            {
+                // Menüfenster (.panel): creme, 4px brauner Rand, Radius 26, Höhe aus dem letzten Bild
+                float bottom = panelBottom > y ? panelBottom : y + 600 * k;
+                LumiUi.Panel(new Rect(x - 40 * k, y - 30 * k, w + 80 * k, bottom - y + 60 * k), LumiUi.Cream, LumiUi.Brown, 26 * k, 4 * k, 8 * k, new Color(0.23f, 0.12f, 0.08f, 0.6f));
+            }
+            panelMode = usePanel;
             if (page == Page.End)
             {
                 var logo = new GUIStyle(title) { fontSize = Mathf.RoundToInt(130 * k) };
@@ -420,7 +447,7 @@ namespace Lumi
             {
                 // Logo wie im Web-Spiel: LUMI + Untertitel
                 var logo = new GUIStyle(title) { fontSize = Mathf.RoundToInt(150 * k) };
-                Text(new Rect(0, y - 40 * k, Screen.width, 180 * k), "LUMI", logo, new Color(1f, 0.85f, 0.45f));
+                LumiUi.Outlined(new Rect(0, y - 40 * k, Screen.width, 180 * k), "LUMI", Mathf.RoundToInt(150 * k), LumiUi.Hex(0xffe066), LumiUi.Brown, TextAnchor.MiddleCenter, 6f * k);
                 Text(new Rect(0, y + 130 * k, Screen.width, 60 * k), LumiText.T("ui.subtitle"), title, new Color(1f, 0.95f, 0.85f));
                 y += 240 * k;
             }
@@ -431,7 +458,9 @@ namespace Lumi
                     : page == Page.Travel ? LumiText.T("ui.travel") : page == Page.QuestLog ? LumiText.T("quest.log")
                     : page == Page.Clear ? (G.BossLevel ? LumiText.T("ui.bossDefeated", "name", LumiText.BossName(G.World)) : LumiText.T("ui.cleared", "name", LumiText.LevelName(G.World, G.Index)))
                     : "";
-                Text(new Rect(x, y, w, 70 * k), head, title, new Color(1f, 0.92f, 0.75f)); y += 90 * k;
+                panelMode = false;
+                LumiUi.Outlined(new Rect(x, y, w, 70 * k), head, Mathf.RoundToInt(46 * k), LumiUi.Hex(0xffe066), LumiUi.Brown, TextAnchor.MiddleCenter, 3f * k);
+                panelMode = true; y += 90 * k;
                 if (page == Page.Clear) y = DrawClear(x, y, w, k);
                 if (page == Page.Travel) { Text(new Rect(x, y - 24 * k, w, 36 * k), $"{G.Save.MoonCountAll()} {T("ui.moonstones")}", hint, new Color(1f, 0.9f, 0.6f)); y += 24 * k; }
                 if (page == Page.Confirm)
@@ -447,8 +476,8 @@ namespace Lumi
                 for (int i = 0; i < TabCount; i++)
                 {
                     var tr = new Rect(x + i * tw, y, tw - 8 * k, 48 * k);
-                    Box(tr, i == tab ? new Color(0.98f, 0.78f, 0.35f, 0.9f) : new Color(1, 1, 1, 0.12f));
-                    Text(tr, T(TabKeys[i]), tabSt, i == tab ? new Color(0.2f, 0.1f, 0.05f) : Color.white);
+                    LumiUi.Panel(tr, i == tab ? LumiUi.Gold : LumiUi.Hex(0xf3dfb8), LumiUi.Brown, 14 * k, 3 * k, (i == tab ? 5 : 2) * k, LumiUi.Brown);
+                    Text(tr, T(TabKeys[i]), tabSt, LumiUi.Ink);
                     if (e.type == EventType.MouseDown && tr.Contains(e.mousePosition)) { tab = i; Show(Page.Settings); e.Use(); }
                 }
                 y += 66 * k;
@@ -460,11 +489,13 @@ namespace Lumi
             for (int i = 0; i < items.Count; i++)
             {
                 var it = items[i];
-                var r = new Rect(x, y, w, rowH - 6 * k);
+                var r = new Rect(x, y, w, rowH - 10 * k);
                 if (mouseMoved && it.Enabled && r.Contains(e.mousePosition)) sel = i;
                 bool on = i == sel;
-                Box(r, on ? new Color(0.98f, 0.78f, 0.35f, 0.92f) : new Color(1, 1, 1, 0.08f));
-                var tc = !it.Enabled ? new Color(1, 1, 1, 0.35f) : on ? new Color(0.2f, 0.1f, 0.05f) : it.Dim ? new Color(1, 1, 1, 0.5f) : Color.white;
+                Button(r, on, it.Enabled, k);
+                if (on) r.y -= 3 * k;
+                bool pm = panelMode; panelMode = true; // Knopftext dunkel, ohne Schatten
+                var tc = !it.Enabled ? LumiUi.Hex(0x4a2a1e, 0.45f) : it.Dim ? LumiUi.Hex(0x4a2a1e, 0.6f) : LumiUi.Ink;
                 if (it.Value == null)
                 {
                     var c = new GUIStyle(row) { alignment = TextAnchor.MiddleCenter };
@@ -486,14 +517,18 @@ namespace Lumi
                         else { it.Activate?.Invoke(); return; }
                     }
                 }
-                y += rowH;
+                panelMode = pm;
+                y += rowH + 4 * k;
             }
 
             if (sel >= 0 && sel < items.Count && !string.IsNullOrEmpty(items[sel].Info))
             {
                 var wrap = new GUIStyle(hint) { wordWrap = true };
                 Text(new Rect(x, y + 6 * k, w, 60 * k), items[sel].Info, wrap, new Color(1f, 0.9f, 0.6f));
+                y += 66 * k;
             }
+            if (e.type == EventType.Repaint) panelBottom = y;
+            panelMode = false;
 
             string h = page == Page.Settings
                 ? T("u.hintSettings")

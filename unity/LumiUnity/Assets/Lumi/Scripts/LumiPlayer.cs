@@ -20,7 +20,8 @@ namespace Lumi
         public bool Spinning => spinTime > 0f;
         public bool Pounding => pounding;
         public float PoundLand;      // kurz nach einer Stampf-Landung (Boss-Schwachstellen „pound“)
-        public bool OnIce;           // glatter Boden (Frost-Boss-Arena): Beschleunigung 9 statt 60 wie player.js
+        public bool OnIce;           // glatter Boden (Eisflächen der Level): Beschleunigung 9 statt 60 wie player.js
+        public bool OnIceBoss;       // Frost-Boss macht die Arena glatt
         public void PushXZ(Vector3 d) { d.y = 0; if (cc && cc.enabled && d.sqrMagnitude > 1e-8f) cc.Move(d); }
         public Vector3 Feet => transform.position;
         public Vector3 Center => transform.position + Vector3.up * H * 0.5f;
@@ -131,7 +132,7 @@ namespace Lumi
                 want = (fwd * mv.y + right * mv.x) * RUN;
             }
             Vector3 hv = new Vector3(Velocity.x, 0, Velocity.z);
-            hv = Vector3.MoveTowards(hv, want, (Grounded ? (OnIce ? 9f : ACC_G) : ACC_A) * dt);
+            hv = Vector3.MoveTowards(hv, want, (Grounded ? (OnIce || OnIceBoss ? 9f : ACC_G) : ACC_A) * dt);
             Velocity.x = hv.x; Velocity.z = hv.z;
             if (want.sqrMagnitude > 0.01f)
             {

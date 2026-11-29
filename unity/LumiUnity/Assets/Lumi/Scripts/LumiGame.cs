@@ -35,6 +35,17 @@ namespace Lumi
         // Fundbüro: Brummel liegt irgendwo, wird getragen und bei Glimmling Pip abgegeben
         GameObject lostObj; Vector3 lostHome; string lostState;
         public const int ShopPrice = 100;
+        // Mondfunken, Ringlauf, Nebelnester, „alle Funken“, Eis (world.js piece/ringRace/nest/spawnSparkMoonstone, Eis-Kollider)
+        class Piece { public GameObject Obj; public Vector3 Pos; public float Base; public bool Taken; }
+        readonly List<Piece> pieces = new List<Piece>(); string piecesMoonId; Vector3 piecesMoonPos;
+        class Ring { public GameObject Obj; public Vector3 Pos; }
+        readonly List<Ring> rings = new List<Ring>(); string ringsId; float ringsTime, ringsT; bool ringsRunning; int ringsIdx;
+        class Nest { public string Id; public Vector3 Pos; public List<LumiEnemy> Enemies = new List<LumiEnemy>(); public bool Done; }
+        readonly List<Nest> nests = new List<Nest>();
+        string sparkMoonId; bool allSparksDone;
+        struct IceArea { public bool Cyl; public float X, Z, R, MinX, MaxX, MinZ, MaxZ, Top; }
+        readonly List<IceArea> iceAreas = new List<IceArea>();
+        public float? RingsLeft => ringsRunning ? Mathf.Max(0f, ringsT) : (float?)null;
         string bannerA, bannerB;
         Vector3 respawn; float respawnYaw, killY = -60f;
         Vector2 boundC; float boundR;
@@ -311,6 +322,7 @@ namespace Lumi
             World = w; Index = i; LevelTime = 0f; SparksHere = 0; SparksTotal = 0;
             bannerA = bannerB = null;
             Quests = null; lostObj = null; lostState = null;
+            pieces.Clear(); rings.Clear(); nests.Clear(); iceAreas.Clear(); ringsRunning = false; allSparksDone = false; sparkMoonId = null; piecesMoonId = null;
             level = new GameObject(U.LevelKey(w, i)).transform;
 
             var txt = Resources.Load<TextAsset>("Data/" + U.LevelKey(w, i));
@@ -328,7 +340,7 @@ namespace Lumi
             BuildObjects();
             PlacePlayer(from);
             if (i < 0) { Save.lastWorld = w; Save.Store(); }
-            bannerT = 5f;
+            bannerT = bannerDur = 5f;
             Busy = false;
         }
 
@@ -561,6 +573,7 @@ namespace Lumi
             boundR = bd != null ? (float)U.Num(bd, "r") : 0f;
             boundC = bd != null ? new Vector2(-(float)U.Num(bd, "cx"), (float)U.Num(bd, "cz")) : Vector2.zero;
 
+            BuildExtras(); // nach den Gegnern: Nester verweisen auf sie
             var bo = U.Obj(data, "boss");
             if (bo != null && !Save.bosses.Contains($"W{World}"))
             {
@@ -606,6 +619,7 @@ namespace Lumi
 
             LevelTime += Time.deltaTime;
             if (Quests != null && !LumiDialog.Open) Quests.Update(Time.deltaTime, Player);
+            UpdateExtras(Time.deltaTime);
             if (lostObj)
             {
                 if (lostState == "carried") { lostObj.transform.position = Player.Feet + Vector3.up * 1.9f; lostObj.transform.rotation = Player.transform.rotation; }
@@ -643,7 +657,14 @@ namespace Lumi
             switch (pk.Type)
             {
                 case PickupType.Spark:
-                    SparksHere++; Save.sparks++; Sfx("spark");
+                    SparksHere++; Save.sparks++; Sfx("spark"); sparkPop = 0.25f;
+                    if (sparkMoonId != null && !allSparksDone && SparksTotal > 0 && SparksHere >= SparksTotal)
+                    {
+                        allSparksDone = true;
+                        Toast(LumiText.T("ui.moonstoneAll"), 3f);
+                        SpawnMoon(Player.Feet + Vector3.up * 2.6f, sparkMoonId);
+                        Sfx("oneup");
+                    }
                     if (Save.sparks % 50 == 0) Player.Heal();
                     break;
                 case PickupType.Heart: Player.Heal(); Sfx("heart"); break;
@@ -712,8 +733,130 @@ namespace Lumi
         static float Flat(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
 
         // ---------- für die Bosse ----------
-        public void Banner(string title, string sub) { bannerA = title; bannerB = sub; bannerT = 4f; }
+        public void Banner(string title, string sub) { bannerA = title; bannerB = sub; bannerT = bannerDur = 4f; }
         public int AliveEnemies() { int n = 0; foreach (var e in enemies) if (e && e.Alive) n++; return n; }
+        void BuildExtras()
+        {
+            // Mondfunken: blaue Kristalle, alle 5 → Mondsplitter „pieces“
+            var pm = U.Obj(data, "piecesMoon");
+            piecesMoonId = pm != null ? U.Str(pm, "id") : null;
+            if (pm != null) piecesMoonPos = U.Vec(U.Get(pm, "pos"));
+            if (piecesMoonId == null || !Save.moons.Contains(MoonKey(piecesMoonId)))
+                foreach (var v in U.Arr(data, "pieces"))
+                {
+                    var p = U.Vec(v);
+                    var o = U.Model("Models/Shard", level) ?? U.Shape(PrimitiveType.Sphere, level, Vector3.zero, Vector3.one * 0.6f, LumiUi.Hex(0xbfd8ff));
+                    o.transform.position = p; o.transform.localScale = Vector3.one * 0.5f;
+                    LumiFx.Glow(o, LumiUi.Hex(0x6a9aff), 1.8f);
+                    pieces.Add(new Piece { Obj = o, Pos = p, Base = p.y });
+                }
+            // Ringlauf: erster Ring türkis (Start), dann goldene Ringe in Zeit
+            var ro = U.Obj(data, "rings");
+            if (ro != null && !Save.moons.Contains(MoonKey(U.Str(ro, "id", "rings"))))
+            {
+                ringsId = U.Str(ro, "id", "rings"); ringsTime = (float)U.Num(ro, "time", 14);
+                var pts = U.Arr(ro, "points");
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    Vector3 p = U.Vec(pts[i]), nx = U.Vec(pts[(i + 1) % pts.Count]);
+                    var col = i == 0 ? LumiUi.Hex(0x6fe8d8) : LumiUi.Hex(0xffd23f);
+                    var r = LumiFx.Ring(level, p, 1.36f, 1.64f, col);
+                    r.transform.rotation = Quaternion.LookRotation(new Vector3(nx.x - p.x, 0, nx.z - p.z).normalized + new Vector3(0, 0.0001f, 0)) * Quaternion.Euler(90, 0, 0);
+                    LumiFx.Glow(r, i == 0 ? LumiUi.Hex(0x2fb5a8) : LumiUi.Hex(0xffa000), 2f);
+                    r.SetActive(i == 0);
+                    rings.Add(new Ring { Obj = r, Pos = p });
+                }
+            }
+            // Nebelnester: dunkler Kegel, die 4 Gegner drumherum gehören dazu
+            foreach (var v in U.Arr(data, "nests"))
+            {
+                var o = U.Obj(v);
+                var n = new Nest { Id = U.Str(o, "id", "nest"), Pos = U.Vec(U.Get(o, "pos")) };
+                n.Done = Save.moons.Contains(MoonKey(n.Id));
+                foreach (var ix in U.Arr(o, "enemies")) { int k = (int)U.D(ix); if (k >= 0 && k < enemies.Count) n.Enemies.Add(enemies[k]); }
+                if (n.Done) foreach (var e in n.Enemies) if (e) Destroy(e.gameObject);
+                else
+                {
+                    var c = LumiFx.Cone(level, Vector3.zero, 0.6f, 2.2f, LumiUi.Hex(0x4a2f73));
+                    c.transform.position = n.Pos; LumiFx.Glow(c, LumiUi.Hex(0x2a1048), 2f);
+                }
+                nests.Add(n);
+            }
+            sparkMoonId = U.Get(data, "sparkMoon") as string;
+            if (sparkMoonId != null && Save.moons.Contains(MoonKey(sparkMoonId))) allSparksDone = true;
+            foreach (var v in U.Arr(data, "ice"))
+            {
+                var o = U.Obj(v);
+                if (U.Str(o, "t") == "cyl") { var c = U.ToU(U.Num(o, "x"), 0, U.Num(o, "z")); iceAreas.Add(new IceArea { Cyl = true, X = c.x, Z = c.z, R = (float)U.Num(o, "r"), Top = (float)U.Num(o, "top") }); }
+                else iceAreas.Add(new IceArea { MinX = -(float)U.Num(o, "maxX"), MaxX = -(float)U.Num(o, "minX"), MinZ = (float)U.Num(o, "minZ"), MaxZ = (float)U.Num(o, "maxZ"), Top = (float)U.Num(o, "top") });
+            }
+        }
+
+        void UpdateExtras(float dt)
+        {
+            Vector3 f = Player.Feet, pc = f + Vector3.up * 0.6f; float t = LevelTime;
+            // Mondfunken
+            int got = 0; foreach (var pc2 in pieces) if (pc2.Taken) got++;
+            foreach (var pc2 in pieces)
+            {
+                if (pc2.Taken) continue;
+                pc2.Obj.transform.position = new Vector3(pc2.Pos.x, pc2.Base + Mathf.Sin(t * 3 + pc2.Base) * 0.15f, pc2.Pos.z);
+                pc2.Obj.transform.rotation = Quaternion.Euler(0, t * 2 * Mathf.Rad2Deg, 0);
+                if ((pc2.Obj.transform.position - pc).sqrMagnitude > 1.4f) continue;
+                pc2.Taken = true; pc2.Obj.SetActive(false); got++;
+                Sfx("heart");
+                Toast(LumiText.T("ui.piece", "n", got, "m", pieces.Count), 2f);
+                if (got == pieces.Count && piecesMoonId != null) SpawnMoon(piecesMoonPos, piecesMoonId);
+            }
+            // Ringlauf (world.js updateRings)
+            if (rings.Count > 1)
+            {
+                if (!ringsRunning)
+                {
+                    if (Vector3.Distance(rings[0].Pos, pc) < 1.7f)
+                    {
+                        ringsRunning = true; ringsIdx = 1; ringsT = ringsTime;
+                        for (int i = 0; i < rings.Count; i++) rings[i].Obj.SetActive(i > 0);
+                        Sfx("checkpoint");
+                        Toast(LumiText.T("ui.ringsStart", "n", rings.Count - 1, "s", ringsTime), 2.5f);
+                    }
+                }
+                else
+                {
+                    ringsT -= dt;
+                    var cur = rings[ringsIdx];
+                    cur.Obj.transform.localScale = Vector3.one * (1 + Mathf.Sin(t * 10) * 0.08f);
+                    if (Vector3.Distance(cur.Pos, pc) < 1.7f)
+                    {
+                        cur.Obj.SetActive(false); Sfx("spark"); ringsIdx++;
+                        if (ringsIdx >= rings.Count) { ringsRunning = false; SpawnMoon(cur.Pos, ringsId); rings[0].Obj.SetActive(true); return; }
+                    }
+                    if (ringsT <= 0f)
+                    {
+                        ringsRunning = false; Sfx("hurt");
+                        Toast(LumiText.T("ui.ringsFail"), 2.5f);
+                        for (int i = 0; i < rings.Count; i++) { rings[i].Obj.SetActive(i == 0); rings[i].Obj.transform.localScale = Vector3.one; }
+                    }
+                }
+            }
+            // Nebelnester
+            foreach (var n in nests)
+            {
+                if (n.Done || n.Enemies.Count == 0) continue;
+                bool all = true; foreach (var e in n.Enemies) if (e && e.Alive) { all = false; break; }
+                if (all) { n.Done = true; SpawnMoon(n.Pos + Vector3.up * 2f, n.Id); }
+            }
+            // Eis
+            bool ice = false;
+            if (Player.Grounded)
+                foreach (var a in iceAreas)
+                {
+                    if (Mathf.Abs(f.y - a.Top) > 0.4f) continue;
+                    if (a.Cyl ? new Vector2(f.x - a.X, f.z - a.Z).magnitude < a.R : (f.x >= a.MinX && f.x <= a.MaxX && f.z >= a.MinZ && f.z <= a.MaxZ)) { ice = true; break; }
+                }
+            Player.OnIce = ice;
+        }
+
         public void AddSparks(int n) { Save.sparks += n; Sfx("oneup"); }
 
         // Gespräch: Quest-Glimmling, Händlerin Kupferlicht (Laden), Glimmling Pip (Fundbüro) – wie main.js interact()
@@ -879,33 +1022,44 @@ namespace Lumi
                 {
                     Vector3 sp = cam.WorldToScreenPoint(pos);
                     if (sp.z <= 0f || sp.z > 60f) continue;
-                    Label(text, sp.x, Screen.height - sp.y, sp.z < 25f ? mid : small, col, true);
+                    int fs = Mathf.RoundToInt((sp.z < 25f ? 28 : 22) * k);
+                    var sz = LumiUi.Measure(text, fs);
+                    LumiUi.Outlined(new Rect(sp.x - sz.x / 2f, Screen.height - sp.y, sz.x + 10, sz.y), text, fs, col, LumiUi.Brown, TextAnchor.MiddleLeft, 2f * k);
                 }
 
-            Label($"{LumiText.T("u.hearts")}  {Player.Health} / {Player.MaxHealth}", 40 * k, 30 * k, big, new Color(1f, 0.4f, 0.5f));
-            Label($"{LumiText.T("ui.sparks")}  {SparksHere} / {SparksTotal}", 40 * k, 85 * k, mid, new Color(1f, 0.85f, 0.3f));
-            Label($"{LumiText.T("ui.moonstones")}  {MoonsWorld}   ({LumiText.T("u.bossGateAt", "n", BossReq)})", 40 * k, 125 * k, mid, new Color(0.7f, 0.8f, 1f));
+            // Spielanzeige im Stil der HTML-Version (LumiHud)
+            var bossName = boss != null && boss.Active;
+            LumiHud.Hearts(Player.Health, Player.MaxHealth, k);
+            float y = 18 * k;
+            y = LumiHud.Pill(y, LumiIcons.Star(), Save.sparks.ToString(), SparksTotal > 0 ? $"{SparksHere}/{SparksTotal}" : null, k, sparkPop);
+            y = LumiHud.Pill(y, LumiIcons.Moon(true), MoonsWorld.ToString(), Index < 0 ? LumiText.T("u.bossGateAt", "n", BossReq) : null, k, 0f);
+            y = LumiHud.Shards(y, Save.BossCount, k);
+            if (Index >= 0 && !Busy) y = LumiHud.Pill(y, null, $"{Mathf.FloorToInt(LevelTime / 60)}:{Mathf.FloorToInt(LevelTime % 60):00}", null, k, 0f, 0.75f);
+            if (sparkPop > 0f) sparkPop -= Time.unscaledDeltaTime;
             if (Quests != null && Quests.Active != null && !LumiMenu.Open)
             {
                 var (qt, qg) = Quests.Tracker(Quests.Active);
-                LumiHud.Quest(qt, qg, k);
+                LumiHud.Quest(qt, qg, k, y + 6 * k);
                 var left = Quests.RaceLeft; if (left.HasValue) LumiHud.Race(left.Value, k);
             }
-
+            if (RingsLeft.HasValue && !LumiMenu.Open) LumiHud.Race(RingsLeft.Value, k);
+            if (!LumiMenu.Open && !LumiDialog.Open) { var pr = PromptText(); if (pr != null) LumiHud.Prompt("E", pr, k); }
             if (bannerT > 0f)
-            {
-                float a = Mathf.Clamp01(bannerT);
-                Label(bannerA ?? Title, Screen.width / 2f, 140 * k, big, new Color(1, 1, 1, a), true);
-                Label(bannerB ?? (Index < 0 ? LumiText.T("ui.kingdom", "n", World + 1) : Index == 5 ? LumiText.T("ui.boss") : Index == 6 ? LumiText.T("ui.bonusLevel") : LumiText.T("ui.challenge")), Screen.width / 2f, 200 * k, mid, new Color(1f, 0.9f, 0.7f, a), true);
-            }
-            if (toastT > 0f && toast.Length > 0)
-            {
-                float a = Mathf.Clamp01(toastT * 2f);
-                GUI.color = new Color(1, 1, 1, 0.6f * a);
-                GUI.DrawTexture(new Rect(Screen.width * 0.12f, Screen.height - 170 * k, Screen.width * 0.76f, 70 * k), Texture2D.blackTexture);
-                GUI.color = Color.white;
-                Label(toast, Screen.width / 2f, Screen.height - 155 * k, small, new Color(1, 1, 1, a), true);
-            }
+                LumiHud.Banner(bannerA ?? Title, bannerB ?? (Index < 0 ? LumiText.T("ui.kingdom", "n", World + 1) : Index == 5 ? LumiText.T("ui.boss") : Index == 6 ? LumiText.T("ui.bonusLevel") : LumiText.T("ui.challenge")), bannerT, bannerDur, k);
+            if (toastT > 0f && toast.Length > 0) LumiHud.Toast(toast, toastT, k);
+        }
+
+        float sparkPop, bannerDur = 5f;
+
+        // Hinweis „[E] Betreten / Sprechen / Reisekarte“ beim nächsten Interaktionsziel (main.js promptText)
+        string PromptText()
+        {
+            if (Busy || !Player) return null;
+            Vector3 f = Player.Feet;
+            foreach (var p in portals) if (p && Flat(p.transform.position, f) <= p.Radius && Mathf.Abs(p.transform.position.y - f.y) <= 4f) return p.Locked ? LumiText.T("ui.locked") : LumiText.T("ui.enter");
+            foreach (var n in npcs) if (n && Vector3.Distance(n.transform.position, f) < 3f) return LumiText.T("ui.talk");
+            if (NearShip(f)) return LumiText.T("ui.travel");
+            return null;
         }
 
         IEnumerable<(string, Vector3, Color)> Signs()
