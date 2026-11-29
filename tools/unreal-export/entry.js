@@ -47,6 +47,7 @@ function collectDynamic(L) {
     for (const k of ['line', 'mound', 'ice']) if (B[k]) addObj(B[k]); // Ziellinie, Sandhügel, Eisboden
   }
   if (L.quests) { addObj(L.quests.beam); for (const q of L.quests.list) addObj(q.mark); }
+  for (const a of L.anim || []) if (ANIM_KINDS.has(a.kind)) addObj(a.obj); // bewegte Szenerie: eigene Modelle (prepareAnims)
   if (L.rings) for (const r of L.rings.rings) addObj(r.mesh);
   return s;
 }
@@ -261,6 +262,8 @@ function levelData(g, L, w, i) {
     bound: L.terrain ? L.terrain.bound : null,
     killY: L.killY > -1e5 ? L.killY : null,
     par: L.par ?? null,
+    grass: { root: hex(th.grassRoot ?? 0x2f7a2c), tip: hex(th.grassTip ?? 0xb6e86a),
+      areas: (L.grassAreas || []).filter((a) => !(a.mesh && a.mesh.userData && a.mesh.userData.dyn)).map((a) => ({ k: a.kind, x: r3(a.x), z: r3(a.z), w: r3(a.w || 0), d: r3(a.d || 0), r: r3(a.r || 0), top: r3(a.top ?? 0) })) },
     boss: L.boss ? { type: L.boss.cfg.type, center: vec(L.boss.center), arenaR: L.boss.arenaR, hp: L.boss.maxHp, speed: L.boss.speed, final: !!L.boss.cfg.final } : null,
   };
   return d;
@@ -319,6 +322,41 @@ function prepareBossParts(B) {
   return out;
 }
 
+// Bewegte Szenerie (world.js anim): Wolken ziehen, Zahnräder/Windmühlen drehen sich, Luftschiffe schaukeln.
+// Jedes Objekt als eigenes Modell in Ruhelage (Drehwinkel 0, Grundhöhe), Maßstab in der Geometrie.
+const ANIM_KINDS = new Set(['drift', 'spin', 'windmill', 'ship']);
+const r4 = (v) => Math.round(v * 1e4) / 1e4;
+function prepareAnims(L) {
+  const geo = [], meta = [];
+  const meshesOf = (o) => { const s = []; o.traverse((q) => { if (q.isMesh) s.push(q); }); return s; };
+  for (const a of L.anim || []) {
+    if (!ANIM_KINDS.has(a.kind) || !a.obj) continue;
+    const o = a.obj, keep = [o.position.clone(), o.rotation.clone()];
+    if (a.kind !== 'drift') o.rotation.z = 0;
+    if (a.kind === 'ship') o.position.y = a.base;
+    o.updateMatrixWorld(true);
+    const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    o.matrixWorld.decompose(p, q, sc);
+    const inv = new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)).invert();
+    const prop = a.kind === 'ship' ? o.userData.prop : null;
+    const r = mergeObject(o, prop ? new Set(meshesOf(prop)) : null, inv, null, 0);
+    let pr = null, pl = null;
+    if (prop) {
+      const pw = new THREE.Vector3(); prop.getWorldPosition(pw); pl = pw.applyMatrix4(inv.clone());
+      pr = mergeObject(prop, null, new THREE.Matrix4().makeTranslation(-pl.x, -pl.y, -pl.z).multiply(inv), null, 0);
+    }
+    o.position.copy(keep[0]); o.rotation.copy(keep[1]); o.updateMatrixWorld(true);
+    if (!r.meshes.length) continue;
+    const name = 'Anim_' + meta.length;
+    geo.push([name, r.meshes]);
+    const m = { kind: a.kind, model: name, pos: vec(p), q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], sp: a.sp ?? 0, ph: a.ph ?? 0 };
+    if (a.kind === 'drift') { m.x0 = a.x0; m.x1 = a.x1; }
+    if (pr && pr.meshes.length) { geo.push([name + '_Prop', pr.meshes]); m.prop = vec(pl); }
+    meta.push(m);
+  }
+  return { geo, meta };
+}
+
 // Gegner je Typ: Körper (ohne Flügel) im Wurzel-Raum, jeder Flügel um sein Gelenk; Gelenkpunkte → data.enemyRig
 function prepareEnemyParts(L) {
   const geo = [], rig = {};
@@ -374,12 +412,15 @@ window.__lumiExport = async (w, i) => {
   if (bossParts && data.boss) data.boss.parts = bossParts.meta;
   const enemyParts = prepareEnemyParts(L); // synchron: Körper ohne Flügel + Flügel je Gelenk, in Ruhehaltung
   data.enemyRig = enemyParts.rig;
+  const animParts = prepareAnims(L);
+  data.anims = animParts.meta;
   const json = JSON.stringify(data);
   const scene = buildExportScene(L);
   const glb = toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
   // Gegner-Typen dieses Levels (mit Welt-Tönung) und der Boss als eigene Modelle
   const models = {};
   for (const [name, meshes] of enemyParts.geo) models[name] = await meshesGlb(meshes, name);
+  for (const [name, meshes] of animParts.geo) models[name] = await meshesGlb(meshes, name);
   // Figuren (gleiche Reihenfolge wie "npcs" im JSON)
   let k = 0;
   for (const it of L.interactables.filter((x) => x.kind !== 'portal' && x.kind !== 'ship')) {

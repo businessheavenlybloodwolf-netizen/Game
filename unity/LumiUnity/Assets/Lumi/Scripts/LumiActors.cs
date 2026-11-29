@@ -350,6 +350,7 @@ namespace Lumi
             var r = g.GetComponent<Renderer>();
             if (r.material.HasProperty("_Smoothness")) r.material.SetFloat("_Smoothness", style == "lava" ? 0.3f : 0.95f);
             if (e > 0f) U.Tint(g, c, e);
+            LumiWaves.Make(g, Area.width, Area.height, style == "lava", c, e); // Wellen + wanderndes Muster
         }
 
         public bool Kills(Vector3 feet) => Area.Contains(new Vector2(feet.x, feet.z)) && feet.y < Level - 0.2f;

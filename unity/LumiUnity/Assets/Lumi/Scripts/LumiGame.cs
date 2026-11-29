@@ -758,6 +758,11 @@ namespace Lumi
         public int AliveEnemies() { int n = 0; foreach (var e in enemies) if (e && e.Alive) n++; return n; }
         void BuildExtras()
         {
+            // lebendige Umgebung: bewegte Szenerie, Gras (ab Qualität „Mittel“), Partikelmenge nach Qualität
+            int q = LumiSettings.Current.quality;
+            LumiFx.Rate = q <= 0 ? 0.4f : q == 1 ? 0.7f : 1f;
+            LumiAnimProp.BuildAll(level, data, U.LevelKey(World, Index));
+            LumiGrass.Build(level, data, q <= 0 ? 0 : q == 1 ? 1 : 2);
             // Mondfunken: blaue Kristalle, alle 5 → Mondsplitter „pieces“
             var pm = U.Obj(data, "piecesMoon");
             piecesMoonId = pm != null ? U.Str(pm, "id") : null;

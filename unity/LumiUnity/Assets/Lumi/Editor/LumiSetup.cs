@@ -159,6 +159,15 @@ namespace Lumi.EditorTools
                 HDMaterial.ValidateMaterial(lit);
                 AssetDatabase.CreateAsset(lit, litPath);
             }
+            // Gras: HDRP/Lit, beidseitig, Instancing (LumiGrass, Graphics.RenderMeshInstanced)
+            string grassPath = Root + "/Resources/LumiGrass.mat";
+            if (!AssetDatabase.LoadAssetAtPath<Material>(grassPath))
+            {
+                var gm = new Material(Shader.Find("HDRP/Lit")) { enableInstancing = true };
+                gm.SetFloat("_DoubleSidedEnable", 1f); gm.SetFloat("_DoubleSidedNormalMode", 1f); gm.SetFloat("_Smoothness", 0.15f);
+                HDMaterial.ValidateMaterial(gm);
+                AssetDatabase.CreateAsset(gm, grassPath);
+            }
             // Partikel: HDRP/Unlit, transparent, beidseitig, additiv bzw. Alpha-Mischung (LumiFx.Burst)
             foreach (var (pname, blend) in new[] { ("LumiParticleAdd", 1f), ("LumiParticle", 0f) })
             {
