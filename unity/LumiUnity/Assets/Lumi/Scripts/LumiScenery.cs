@@ -90,7 +90,7 @@ namespace Lumi
         static Texture2D Gradient(Color root, Color tip)
         {
             var t = new Texture2D(2, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
-            for (int y = 0; y < 32; y++) { var c = Color.Lerp(root, tip, Mathf.Pow(y / 31f, 0.8f)); t.SetPixel(0, y, c); t.SetPixel(1, y, c); }
+            for (int y = 0; y < 32; y++) { var c = Color.Lerp(Color.Lerp(root, tip, 0.35f), tip, Mathf.Pow(y / 31f, 0.8f)) * 1.15f; c.a = 1f; /* heller, wie das Zusatzlicht im Web */ t.SetPixel(0, y, c); t.SetPixel(1, y, c); }
             t.Apply(); return t;
         }
 

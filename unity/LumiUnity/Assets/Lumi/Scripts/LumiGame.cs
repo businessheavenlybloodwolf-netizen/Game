@@ -1241,7 +1241,7 @@ namespace Lumi
                 {
                     course = k; courseT = 0f; coursePar = (float)U.Num(c, "par", 60);
                     Sfx("checkpoint");
-                    Banner(LumiText.LevelName(World, k), $"{LumiText.T("ui.challenge")} · ⏱ {LumiText.T("ui.par")}: {Fmt(coursePar)}");
+                    Banner(LumiText.LevelName(World, k), $"{LumiText.T("ui.challenge")} · {LumiText.T("ui.par")}: {Fmt(coursePar)}");
                     bannerT = bannerDur = 2.2f;
                 }
             }
@@ -1256,8 +1256,8 @@ namespace Lumi
             if (timed)
             {
                 r.time = r.time > 0 ? Mathf.Min(r.time, courseT) : courseT;
-                if (courseT <= coursePar) { r.medal = true; Toast($"⏱ {LumiText.T("ui.medal")}", 3f); }
-                Banner(LumiText.T("ui.cleared", "name", LumiText.LevelName(World, k)), $"⏱ {Fmt(courseT)}");
+                if (courseT <= coursePar) { r.medal = true; Toast($"{LumiText.T("ui.medal")}", 3f); }
+                Banner(LumiText.T("ui.cleared", "name", LumiText.LevelName(World, k)), $"{Fmt(courseT)}");
                 bannerT = bannerDur = 2.4f;
             }
             course = -1;
@@ -1270,7 +1270,7 @@ namespace Lumi
         {
             var r = Save.recs.Find(x => x.key == $"W{w}_{i}");
             if (r == null || r.time <= 0f) return null;
-            return $"⏱ {Fmt(r.time)}" + (r.medal ? " ★" : "");
+            return $"{Fmt(r.time)}" + (r.medal ? " ★" : "");
         }
 
         public void Toast(string text, float seconds = 2.5f) { toast = text; toastT = seconds; Debug.Log("[Lumi] " + text); }
@@ -1329,8 +1329,8 @@ namespace Lumi
             y = LumiHud.Pill(y, LumiIcons.Star(), Save.sparks.ToString(), SparksTotal > 0 ? $"{SparksHere}/{SparksTotal}" : null, k, sparkPop);
             y = LumiHud.Pill(y, LumiIcons.Moon(true), MoonsWorld.ToString(), Index < 0 ? LumiText.T("u.bossGateAt", "n", BossReq) : null, k, 0f);
             y = LumiHud.Shards(y, Save.BossCount, k);
-            if (Index >= 0 && !Busy) y = LumiHud.Pill(y, null, "⏱ " + Fmt(LevelTime), Par > 0 && !BossLevel ? Fmt(Par) : null, k, 0f, 0.75f);
-            else if (course >= 0) y = LumiHud.Pill(y, null, "⏱ " + Fmt(courseT), Fmt(coursePar), k, 0f, 0.75f);
+            if (Index >= 0 && !Busy) y = LumiHud.Pill(y, null, Fmt(LevelTime), Par > 0 && !BossLevel ? Fmt(Par) : null, k, 0f, 0.75f);
+            else if (course >= 0) y = LumiHud.Pill(y, null, Fmt(courseT), Fmt(coursePar), k, 0f, 0.75f);
             if (sparkPop > 0f) sparkPop -= Time.unscaledDeltaTime;
             if (Quests != null && Quests.Active != null && !LumiMenu.Open)
             {
