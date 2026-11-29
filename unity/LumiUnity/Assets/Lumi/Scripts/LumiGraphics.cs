@@ -24,6 +24,8 @@ namespace Lumi
         static ScreenSpaceAmbientOcclusion ao;
         static Fog fogComp;
         static Exposure expo;
+        static ColorAdjustments colorAdj;
+        static float baseMfp = 250f, baseFar = 280f;
 #endif
 
         public static void DiagFogOff()
@@ -151,6 +153,7 @@ namespace Lumi
             f.colorMode.Override(FogColorMode.SkyColor);
             f.albedo.Override(fog);
             f.meanFreePath.Override(Mathf.Max(30f, fogFar * 0.9f));
+            baseMfp = Mathf.Max(30f, fogFar * 0.9f); baseFar = fogFar;
             f.maximumHeight.Override(60f);
             f.enableVolumetricFog.Override(true);
 
@@ -162,6 +165,7 @@ namespace Lumi
             ssr = prof.Add<ScreenSpaceReflection>(false);
             ao = prof.Add<ScreenSpaceAmbientOcclusion>(false);
             expo = prof.Add<Exposure>(false);
+            colorAdj = prof.Add<ColorAdjustments>(false);
             ApplySettings();
 #endif
         }
@@ -184,6 +188,34 @@ namespace Lumi
         }
 
         static bool RtOn => RayTracing && RayTracingAvailable;
+
+        // ---------- für Zwischensequenzen (cutscene.js fogTo / satTo) ----------
+        /// Sichtweite wie fog.far im Web (Meter); &lt;= 0 = zurück auf den Level-Wert
+        public static void FogFar(float far)
+        {
+#if LUMI_HDRP
+            if (fogComp) fogComp.meanFreePath.Override(far <= 0f ? baseMfp : Mathf.Max(8f, baseMfp * far / Mathf.Max(1f, baseFar)));
+#endif
+        }
+        public static float FogFarValue
+        {
+            get
+            {
+#if LUMI_HDRP
+                return fogComp ? fogComp.meanFreePath.value / baseMfp * baseFar : baseFar;
+#else
+                return 280f;
+#endif
+            }
+        }
+        /// Farbsättigung wie CSS saturate(v): 1 = normal, 0.2 = fast grau, 1.35 = kräftig
+        public static void Saturation(float v)
+        {
+#if LUMI_HDRP
+            if (colorAdj) colorAdj.saturation.Override(Mathf.Clamp((v - 1f) * 100f, -100f, 100f));
+            if (colorAdj) colorAdj.postExposure.Override(v < 1f ? Mathf.Log(0.85f + v * 0.15f, 2f) : 0f);
+#endif
+        }
 
         static void ApplyRayTracing()
         {

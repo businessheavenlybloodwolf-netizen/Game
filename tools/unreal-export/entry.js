@@ -9,6 +9,7 @@ import * as M from '../../src/models.js';
 import { GameAudio } from '../../src/audio.js';
 import { Level } from '../../src/world.js';
 import * as Q from '../../src/quests.js';
+import { WORLDS } from '../../src/worlds.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const vec = (v) => [r3(v.x), r3(v.y), r3(v.z)];
@@ -252,6 +253,7 @@ function levelData(g, L, w, i) {
     hazardStyle: L.worldDef.id,
     bound: L.terrain ? L.terrain.bound : null,
     killY: L.killY > -1e5 ? L.killY : null,
+    par: L.par ?? null,
     boss: L.boss ? { type: L.boss.cfg.type, center: vec(L.boss.center), arenaR: L.boss.arenaR, hp: L.boss.maxHp, speed: L.boss.speed, final: !!L.boss.cfg.final } : null,
   };
   return d;
@@ -373,6 +375,9 @@ window.__lumiExportModels = async () => {
   const COLS = [0xffd36b, 0x9fe8ff, 0xc9b6ff, 0xa8f0a0, 0xffb38a, 0xff9ad0];
   COLS.forEach((c, k) => { quest['Glimmling' + k] = M.createGlimmling(c); });
   for (const [n, o] of Object.entries(quest)) out[n] = await modelGlb(o, n);
+  // Zwischensequenzen: Graf Nebelmaul (ganz) und der Leuchtturm
+  out.Nebelmaul = await modelGlb(M.createBoss(WORLDS[7].boss), 'Nebelmaul');
+  out.Lighthouse = await modelGlb(M.createLighthouse(), 'Lighthouse');
   return out;
 };
 

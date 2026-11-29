@@ -41,6 +41,13 @@ namespace Lumi
         string toast = ""; float toastT, bannerT;
         Camera cam; int lastW, lastH;
         public Camera Cam => cam;
+        public Transform LevelRoot => level;
+        public Vector3? ShipPos => hasShip ? shipPos : (Vector3?)null;
+        public Vector3? BossPortalPos { get { foreach (var p in portals) if (p && p.TargetType == "boss") return p.transform.position; return null; } }
+        public float Par => data != null && U.Get(data, "par") != null ? (float)U.Num(data, "par") : 0f;
+        public List<string> LevelMoonIds() { var l = new List<string>(); foreach (var v in U.Arr(data, "moons")) l.Add(U.Str(U.Obj(v), "id")); return l; }
+        public string MoonKeyOf(string id) => MoonKey(id);
+        public bool GotMedal { get; private set; }
         public static bool DiagMode => Array.IndexOf(Environment.GetCommandLineArgs(), "-lumi-diag") >= 0;
         public void QuitGame() => Quit();
 
@@ -68,6 +75,7 @@ namespace Lumi
             gameObject.AddComponent<LumiMenu>();
             gameObject.AddComponent<LumiAudio>();
             gameObject.AddComponent<LumiDialog>();
+            gameObject.AddComponent<LumiDirector>();
             // vorhandene Kameras/Lichter der (leeren) Szene stören nicht – wir bauen eigene
             foreach (var c in FindObjectsOfType<Camera>()) c.gameObject.SetActive(false);
             var lc = LumiCamera.Create();
@@ -187,7 +195,38 @@ namespace Lumi
         {
             LumiSave.Slot = n; LumiSettings.Current.slot = n; LumiSettings.Store();
             Save = new LumiSave(); Save.Store();
-            EnterKingdom(0);
+            if (LumiMenu.Instance) LumiMenu.Instance.Hide();
+            SetPaused(false);
+            Load(0, -1, null);
+            LumiAudio.Music("title");
+            Story(LumiText.Arr("story.intro"), 0, "intro", () => EnterKingdom(0));
+        }
+
+        /// Textboxen laufen immer zusammen mit einer Zwischensequenz (wie main.js dialog(lines, done, w, scene, opt))
+        public void Story(List<object> raw, int w, string scene, Action done, Vector3? opt = null)
+        {
+            var lines = new List<LumiDialog.Line>();
+            foreach (var o in raw)
+                if (o is List<object> pair && pair.Count >= 2)
+                {
+                    string role = pair[0] as string;
+                    lines.Add(new LumiDialog.Line { Role = role, Who = role == "b" ? LumiText.BossName(w) : LumiText.T("story.who." + role), Text = pair[1] as string });
+                }
+            if (lines.Count == 0) { done?.Invoke(); return; }
+            if (scene != null && LumiDirector.Instance)
+            {
+                LumiDirector.Instance.StartScene(scene, raw, w, opt);
+                LumiDialog.Show(lines, () => { LumiDirector.Instance.Stop(); done?.Invoke(); }, i => LumiDirector.Instance.Next(i));
+            }
+            else LumiDialog.Show(lines, done);
+        }
+
+        /// ein Satz einer Figur mit Gesprächs-Kamera (scene_talk)
+        void Say(string who, string text, string role, Vector3 at, Action done = null)
+        {
+            LumiDirector.Instance.StartScene("talk", new List<object> { new List<object> { role, text } }, World, at);
+            LumiDialog.Show(new List<LumiDialog.Line> { new LumiDialog.Line { Role = role, Who = who, Text = text } },
+                () => { LumiDirector.Instance.Stop(); done?.Invoke(); }, i => LumiDirector.Instance.Next(i));
         }
 
         public void EnterKingdom(int w)
@@ -195,9 +234,62 @@ namespace Lumi
             if (LumiMenu.Instance) LumiMenu.Instance.Hide();
             SetPaused(false);
             w = Mathf.Clamp(w, 0, 7);
-            if (!Save.seen.Contains(w)) Save.seen.Add(w);
+            bool first = !Save.seen.Contains(w);
+            if (first) Save.seen.Add(w);
             Save.lastWorld = w; Save.Store();
             Load(w, -1, null);
+            if (first)
+            {
+                var lines = new List<object>(LumiText.Arr($"story.before.{w}"));
+                if (w == 0) lines.AddRange(LumiText.Arr("story.ship"));
+                bannerT = 0f;
+                Story(lines, w, "arrive", () => Banner(LumiText.WorldName(w), LumiText.T("ui.kingdom", "n", w + 1)));
+            }
+        }
+
+        // ---------- Level geschafft: Abschluss mit Statistik (main.js collectShard/showClear) ----------
+        public bool BossLevel => Index == LumiSave.BossIndex;
+        public bool FinalLevel => BossLevel && World == 7;
+        void LevelCleared()
+        {
+            var r = Save.Rec(World, Index);
+            r.done = true;
+            r.best = Mathf.Max(r.best, SparksHere);
+            if (SparksTotal > 0 && SparksHere >= SparksTotal) r.all = true;
+            GotMedal = !BossLevel && Par > 0 && LevelTime <= Par;
+            if (GotMedal) r.medal = true;
+            r.time = r.time > 0 ? Mathf.Min(r.time, LevelTime) : LevelTime;
+            Save.Store();
+            LumiAudio.Music(null);
+            Sfx("shard"); LumiCamera.Shake(0.2f);
+            Banner(FinalLevel ? LumiText.T("ui.coreFound") : BossLevel ? LumiText.T("ui.shardFound") : LumiText.T("ui.moonShard"),
+                   BossLevel && !FinalLevel ? LumiText.T("ui.shardCount", "n", Save.BossCount) + " · ☾ +3" : $"☾ {MoonsWorld}");
+            Busy = true;
+            Invoke(nameof(ShowClear), 3f);
+        }
+        void ShowClear() { Sfx("clear"); LumiMenu.Instance.ShowClear(); }
+
+        /// „Weiter“ nach dem Abschluss (Boss: Nachher-Sequenz, Finale: Ende)
+        public void AfterClear(bool restart)
+        {
+            int w = World, i = Index;
+            if (restart) { if (LumiMenu.Instance) LumiMenu.Instance.Hide(); SetPaused(false); Busy = false; Load(w, i, null); return; }
+            if (!BossLevel) { if (LumiMenu.Instance) LumiMenu.Instance.Hide(); SetPaused(false); Busy = false; Travel("kingdom", 0); return; }
+            if (LumiMenu.Instance) LumiMenu.Instance.Hide();
+            SetPaused(false); Busy = false;
+            Story(LumiText.Arr($"story.after.{w}"), w, "after", () =>
+            {
+                if (FinalLevel) { Ending(); return; }
+                Travel("kingdom", 0);
+                Toast(MoonsWorld >= LumiSave.TravelReq[Mathf.Min(w, 6)] ? LumiText.T("ui.shipReady") : LumiText.T("ui.needMoonsShip", "n", LumiSave.TravelReq[Mathf.Min(w, 6)]), 3.5f);
+            });
+        }
+
+        void Ending()
+        {
+            Load(0, -1, null);
+            LumiAudio.Music("ending");
+            Story(LumiText.Arr("story.ending"), 7, "ending", () => LumiMenu.Instance.ShowEnd());
         }
 
         public void ToTitle()
@@ -575,10 +667,7 @@ namespace Lumi
                     if (!Save.moons.Contains(MoonKey("goal"))) Save.moons.Add(MoonKey("goal"));
                     Save.Store();
                     ShipReadyHint(before2);
-                    Toast(LumiText.T("ui.cleared", "name", Title) + $"  ·  {MoonsWorld} {LumiText.T("ui.moonstones")}", 4f);
-                    Sfx("goal");
-                    Busy = true;
-                    Invoke(nameof(BackToKingdom), 2.5f);
+                    LevelCleared();
                     break;
             }
         }
@@ -635,22 +724,24 @@ namespace Lumi
             if (n.Kind == "quest" && Quests != null)
             {
                 string text = Quests.Talk(n.Quest);
-                LumiDialog.Say(LumiQuests.QuestName(World, n.Quest), text, "q");
+                Say(LumiQuests.QuestName(World, n.Quest), text, "q", n.transform.position);
                 return;
             }
             string who = LumiText.T("npc." + n.Kind + "Name");
             if (n.Kind == "shop")
             {
-                if (Save.moons.Contains(MoonKey("shop"))) LumiDialog.Say(who, LumiText.T("npc.shopDone"), "e");
-                else if (Save.sparks < ShopPrice) LumiDialog.Say(who, LumiText.T("npc.shopPoor", "n", ShopPrice), "e");
-                else LumiDialog.Say(who, LumiText.T("npc.shopSold", "n", ShopPrice), "e", () => { Save.sparks -= ShopPrice; SpawnMoon(front, "shop"); Save.Store(); });
+                Vector3 at = n.transform.position;
+                if (Save.moons.Contains(MoonKey("shop"))) Say(who, LumiText.T("npc.shopDone"), "e", at);
+                else if (Save.sparks < ShopPrice) Say(who, LumiText.T("npc.shopPoor", "n", ShopPrice), "e", at);
+                else Say(who, LumiText.T("npc.shopSold", "n", ShopPrice), "e", at, () => { Save.sparks -= ShopPrice; SpawnMoon(front, "shop"); Save.Store(); });
             }
             else if (n.Kind == "lost")
             {
-                if (Save.moons.Contains(MoonKey("lost"))) LumiDialog.Say(who, LumiText.T("npc.lostDone"), "l");
+                Vector3 at = n.transform.position;
+                if (Save.moons.Contains(MoonKey("lost"))) Say(who, LumiText.T("npc.lostDone"), "l", at);
                 else if (lostState == "carried")
-                    LumiDialog.Say(who, LumiText.T("npc.lostThanks"), "l", () => { lostState = "home"; lostObj.transform.position = n.transform.position + new Vector3(0.6f, 0.3f, 0); SpawnMoon(front, "lost"); });
-                else LumiDialog.Say(who, LumiText.T("npc.lostAsk"), "l");
+                    Say(who, LumiText.T("npc.lostThanks"), "l", at, () => { lostState = "home"; lostObj.transform.position = n.transform.position + new Vector3(0.6f, 0.3f, 0); SpawnMoon(front, "lost"); });
+                else Say(who, LumiText.T("npc.lostAsk"), "l", at);
             }
         }
 
@@ -715,7 +806,9 @@ namespace Lumi
         {
             if (!Save.bosses.Contains($"W{World}")) Save.bosses.Add($"W{World}");
             Save.Store();
-            Toast(LumiText.T("ui.bossDefeated", "name", LumiText.BossName(World)), 4f);
+            Sfx("shard");
+            Toast(LumiText.T("ui.fogClears"), 3f);
+            LumiAudio.Music("ending");
             Spawn<LumiPickup>("Ziel", level, b.Center + Vector3.up * 1.5f).Setup(PickupType.Goal, "goal");
         }
 
@@ -774,7 +867,7 @@ namespace Lumi
 
         void OnGUI()
         {
-            if (LumiMenu.InTitle) return; // Titelbildschirm: keine Spielanzeige
+            if (LumiMenu.InTitle || LumiDirector.Active) return; // Titelbildschirm / Zwischensequenz: keine Spielanzeige
             float k = Screen.height / 1080f;
             // ohne Umbruch: sonst bricht CalcSize-Text um und die zweite Zeile wird abgeschnitten ("Herzen 3 /")
             if (big == null) { big = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = false }; mid = new GUIStyle(GUI.skin.label) { wordWrap = false }; small = new GUIStyle(GUI.skin.label) { wordWrap = false }; }

@@ -167,6 +167,9 @@ namespace Lumi
         }
     }
 
+    [Serializable]
+    public class LevelRec { public string key; public bool done, medal, all; public int best; public float time; }
+
     // Spielstand – 3 Speicherplätze wie im Web-Spiel (JSON-Dateien im Benutzerordner).
     // Platz 1 = lumi-save.json (ältere Spielstände bleiben gültig), Platz 2/3 = lumi-save-2.json / -3.json
     [Serializable]
@@ -181,6 +184,14 @@ namespace Lumi
         public List<string> bosses = new List<string>();  // "W0"
         public List<int> seen = new List<int>();          // Welten, deren Einführung gezeigt wurde
         public List<string> quests = new List<string>();  // erledigte Quests "<welt>-<i>"
+        public List<LevelRec> recs = new List<LevelRec>();   // Rekorde der Herausforderungen
+        public LevelRec Rec(int w, int i)
+        {
+            string k = $"W{w}_{i}";
+            var r = recs.Find(x => x.key == k);
+            if (r == null) { r = new LevelRec { key = k }; recs.Add(r); }
+            return r;
+        }
         public int sparks;
         public int lastWorld;
         public int upscaler;                              // alt – steht jetzt in LumiSettings

@@ -80,6 +80,7 @@ namespace UnityEngine.Rendering.HighDefinition
     public sealed class MotionBlur : VolumeComponentWithQuality { public MinFloatParameter intensity; }
     public enum ExposureMode { Fixed = 0, Automatic = 1, AutomaticHistogram = 4, CurveMapping = 2, UsePhysicalCamera = 3 }
     public sealed class ExposureModeParameter : VolumeParameter<ExposureMode> { }
+    public sealed class ColorAdjustments : VolumeComponent { public FloatParameter postExposure; public ClampedFloatParameter saturation; }
     public sealed class Exposure : VolumeComponent { public ExposureModeParameter mode; public FloatParameter fixedExposure, compensation; }
     [Flags] public enum RayCastingMode { RayMarching = 1 << 0, RayTracing = 1 << 1, Mixed = 1 << 2 }
     public sealed class RayCastingModeParameter : VolumeParameter<RayCastingMode> { }

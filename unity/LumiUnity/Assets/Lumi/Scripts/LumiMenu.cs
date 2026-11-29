@@ -10,7 +10,7 @@ namespace Lumi
 {
     public class LumiMenu : MonoBehaviour
     {
-        enum Page { None, Pause, Settings, Controls, Title, Slots, SlotActions, Confirm, Travel, QuestLog }
+        enum Page { None, Pause, Settings, Controls, Title, Slots, SlotActions, Confirm, Travel, QuestLog, Clear, End }
         class Item
         {
             public string Label; public Func<string> Value; public Action<int> Change; public Action Activate; public bool Enabled = true;
@@ -52,6 +52,8 @@ namespace Lumi
         void OpenPause() { G.SetPaused(true); settingsFromTitle = false; Show(Page.Pause); }
         public void ShowTitle() { G.SetPaused(true); settingsFromTitle = false; confirmFromTitle = false; Show(Page.Title); LumiAudio.Music("title"); }
         public void ShowTravel() { G.SetPaused(true); Show(Page.Travel, G.World); }
+        public void ShowClear() { G.SetPaused(true); Show(Page.Clear); }
+        public void ShowEnd() { G.SetPaused(true); Show(Page.End); LumiAudio.Music("ending"); }
         void Confirm(string text, Action yes, Action no, bool fromTitle)
         {
             confirmText = text; confirmYes = yes; confirmNo = no; confirmFromTitle = fromTitle;
@@ -159,6 +161,18 @@ namespace Lumi
                         }, () => Show(Page.SlotActions), true)
                     });
                     items.Add(new Item { Label = LumiText.T("ui.back"), Activate = () => Show(Page.Slots, slotSel - 1) });
+                    break;
+                case Page.Clear:
+                    if (G.BossLevel) items.Add(new Item { Label = T("ui.next"), Activate = () => G.AfterClear(false) });
+                    else
+                    {
+                        items.Add(new Item { Label = T("ui.backToKingdom"), Activate = () => G.AfterClear(false) });
+                        items.Add(new Item { Label = T("ui.restartLevel"), Activate = () => G.AfterClear(true) });
+                    }
+                    break;
+                case Page.End:
+                    items.Add(new Item { Label = T("ui.continue"), Activate = () => G.EnterKingdom(7) });
+                    items.Add(new Item { Label = T("ui.mainMenu"), Activate = () => G.ToTitle() });
                     break;
                 case Page.QuestLog:
                     if (G.Quests != null)
@@ -391,7 +405,18 @@ namespace Lumi
             Box(new Rect(0, 0, Screen.width, Screen.height), new Color(0.05f, 0.03f, 0.12f, InTitle ? 0.45f : 0.62f));
             float w = 900 * k, rowH = 54 * k;
             float x = (Screen.width - w) / 2f, y = Screen.height * 0.14f;
-            if (page == Page.Title)
+            if (page == Page.End)
+            {
+                var logo = new GUIStyle(title) { fontSize = Mathf.RoundToInt(130 * k) };
+                Text(new Rect(0, y - 60 * k, Screen.width, 160 * k), LumiText.T("ui.theEnd"), logo, new Color(1f, 0.85f, 0.45f));
+                Text(new Rect(0, y + 100 * k, Screen.width, 50 * k), LumiText.T("ui.thanks"), title, new Color(1f, 0.95f, 0.85f));
+                var wrap = new GUIStyle(row) { wordWrap = true, alignment = TextAnchor.UpperCenter };
+                bool all = G.Save.MoonCountAll() >= 8 * 33;
+                string body = LumiText.T("ui.endText") + "\n☾ " + G.Save.MoonCountAll() + "\n" + (all ? LumiText.T("ui.allMoonstones") : LumiText.T("ui.keepSearching")) + "\n\n" + LumiText.T("ui.credits");
+                Text(new Rect(x - 100 * k, y + 170 * k, w + 200 * k, 300 * k), body, wrap, Color.white);
+                y += 480 * k;
+            }
+            else if (page == Page.Title)
             {
                 // Logo wie im Web-Spiel: LUMI + Untertitel
                 var logo = new GUIStyle(title) { fontSize = Mathf.RoundToInt(150 * k) };
@@ -403,8 +428,11 @@ namespace Lumi
             {
                 string head = page == Page.Pause ? LumiText.T("ui.pause") : page == Page.Settings ? T("u.settings") : page == Page.Controls ? LumiText.T("ui.controls")
                     : page == Page.Slots ? (slotsNew ? LumiText.T("ui.chooseSlot") : LumiText.T("ui.slots")) : page == Page.SlotActions ? LumiText.T("ui.slot", "n", slotSel)
-                    : page == Page.Travel ? LumiText.T("ui.travel") : page == Page.QuestLog ? LumiText.T("quest.log") : "";
+                    : page == Page.Travel ? LumiText.T("ui.travel") : page == Page.QuestLog ? LumiText.T("quest.log")
+                    : page == Page.Clear ? (G.BossLevel ? LumiText.T("ui.bossDefeated", "name", LumiText.BossName(G.World)) : LumiText.T("ui.cleared", "name", LumiText.LevelName(G.World, G.Index)))
+                    : "";
                 Text(new Rect(x, y, w, 70 * k), head, title, new Color(1f, 0.92f, 0.75f)); y += 90 * k;
+                if (page == Page.Clear) y = DrawClear(x, y, w, k);
                 if (page == Page.Travel) { Text(new Rect(x, y - 24 * k, w, 36 * k), $"{G.Save.MoonCountAll()} {T("ui.moonstones")}", hint, new Color(1f, 0.9f, 0.6f)); y += 24 * k; }
                 if (page == Page.Confirm)
                 {
@@ -471,6 +499,24 @@ namespace Lumi
                 ? T("u.hintSettings")
                 : T("u.hintMenu");
             Text(new Rect(0, Screen.height - 70 * k, Screen.width, 40 * k), h, hint, new Color(1, 1, 1, 0.75f));
+        }
+
+        // Statistik nach einem geschafften Level (main.js showClear)
+        float DrawClear(float x, float y, float w, float k)
+        {
+            string Fmt(float s) => $"{Mathf.FloorToInt(s / 60)}:{Mathf.FloorToInt(s % 60):00}";
+            var lines = new List<string> { $"{T("ui.sparks")}: {G.SparksHere} / {G.SparksTotal}" };
+            lines.Add($"{T("ui.time")}: {Fmt(G.LevelTime)}" + (!G.BossLevel && G.Par > 0 ? $"   ({T("ui.par")}: {Fmt(G.Par)})" : ""));
+            if (!G.BossLevel)
+            {
+                string row = "";
+                foreach (var id in new[] { "goal" }.Concat(G.LevelMoonIds())) row += G.Save.moons.Contains(G.MoonKeyOf(id)) ? "☾ " : "○ ";
+                lines.Add(row.Trim());
+            }
+            if (G.GotMedal) lines.Add(T("ui.medal"));
+            float rh = 46 * k;
+            foreach (var l in lines) { Text(new Rect(x, y, w, rh), l, val, Color.white); y += rh; }
+            return y + 16 * k;
         }
 
         float DrawControls(float x, float y, float w, float k)
