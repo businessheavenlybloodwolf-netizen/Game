@@ -22,6 +22,8 @@ namespace UnityEngine.Rendering
     public class VolumeComponent : ScriptableObject { }
     public sealed class VolumeProfile : ScriptableObject { public T Add<T>(bool overrides = false) where T : VolumeComponent => null; }
     public class Volume : MonoBehaviour { public bool isGlobal { get; set; } public float priority = 0f; public float weight = 1f; public VolumeProfile sharedProfile = null; }
+    public sealed class VolumeStack { public T GetComponent<T>() where T : VolumeComponent => null; }
+    public sealed class VolumeManager { public static VolumeManager instance => null; public VolumeStack stack { get; set; } }
 }
 
 namespace UnityEngine.Rendering.HighDefinition
@@ -42,11 +44,21 @@ namespace UnityEngine.Rendering.HighDefinition
         public uint fidelityFX2SuperResolutionQuality = 0;
         public bool fidelityFX2SuperResolutionUseCustomAttributes = false;
         public bool fidelityFX2SuperResolutionUseOptimalSettings = true;
+        public enum ClearColorMode { Sky, Color, None }
+        public ClearColorMode clearColorMode = ClearColorMode.Sky;
+        public LayerMask volumeLayerMask = 1;
     }
+    public class HDCamera { public static HDCamera GetOrCreate(Camera camera, int xrMultipassId = 0) => null; public VolumeStack volumeStack => null; }
+    public struct RenderPipelineSettings { public bool supportRayTracing; }
+    public static partial class HDMaterial { public static bool ValidateMaterial(Material material) => true; }
     public static class HDDynamicResolutionPlatformCapabilities { public static bool DLSSDetected => false; public static bool FSR2Detected => false; }
     public class HDAdditionalLightData : MonoBehaviour { }
     public static class GameObjectExtension { public static HDAdditionalLightData AddHDLight(this GameObject gameObject, LightType type) => null; }
-    public class HDRenderPipelineAsset : RenderPipelineAsset { protected override RenderPipeline CreatePipeline() => null; }
+    public class HDRenderPipelineAsset : RenderPipelineAsset
+    {
+        protected override RenderPipeline CreatePipeline() => null;
+        public RenderPipelineSettings currentPlatformRenderPipelineSettings { get; set; }
+    }
 
     public class VolumeComponentWithQuality : VolumeComponent { }
     public enum FogColorMode { ConstantColor, SkyColor }
@@ -60,8 +72,15 @@ namespace UnityEngine.Rendering.HighDefinition
     public enum SkyAmbientMode { Static, Dynamic }
     public sealed class SkyAmbientModeParameter : VolumeParameter<SkyAmbientMode> { }
     public sealed class VisualEnvironment : VolumeComponent { public NoInterpIntParameter skyType; public NoInterpIntParameter cloudType; public SkyAmbientModeParameter skyAmbientMode; }
-    public abstract class SkySettings : VolumeComponent { }
+    public enum SkyIntensityMode { Exposure, Lux, Multiplier }
+    public sealed class SkyIntensityParameter : VolumeParameter<SkyIntensityMode> { }
+    public abstract class SkySettings : VolumeComponent { public SkyIntensityParameter skyIntensityMode; public FloatParameter desiredLuxValue; }
     public partial class PhysicallyBasedSky : SkySettings { }
+    public class GradientSky : SkySettings { public ColorParameter top, middle, bottom; public MinFloatParameter gradientDiffusion; }
+    public sealed class MotionBlur : VolumeComponentWithQuality { public MinFloatParameter intensity; }
+    public enum ExposureMode { Fixed = 0, Automatic = 1, AutomaticHistogram = 4, CurveMapping = 2, UsePhysicalCamera = 3 }
+    public sealed class ExposureModeParameter : VolumeParameter<ExposureMode> { }
+    public sealed class Exposure : VolumeComponent { public ExposureModeParameter mode; public FloatParameter fixedExposure; }
     [Flags] public enum RayCastingMode { RayMarching = 1 << 0, RayTracing = 1 << 1, Mixed = 1 << 2 }
     public sealed class RayCastingModeParameter : VolumeParameter<RayCastingMode> { }
     public sealed class GlobalIllumination : VolumeComponentWithQuality { public BoolParameter enable; public RayCastingModeParameter tracing; }
