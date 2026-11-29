@@ -10,6 +10,24 @@ namespace Lumi
 
         static void Box(Rect r, Color c) { var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
 
+        /// Quest-Anzeige oben rechts: Titel + Ziel in einer dunklen Pille mit hellem Rand (wie .pill)
+        public static void Quest(string title, string goal, float k)
+        {
+            int f1 = Mathf.RoundToInt(22 * k), f2 = Mathf.RoundToInt(19 * k);
+            float w = Mathf.Max(LumiUi.Measure(title, f1).x, LumiUi.Measure(goal, f2, false).x) + 48 * k, h = 82 * k;
+            var r = new Rect(Screen.width - w - 22 * k, 20 * k, w, h);
+            LumiUi.Panel(r, new Color(0.157f, 0.078f, 0.196f, 0.55f), new Color(1f, 0.945f, 0.839f, 0.85f), 22 * k, 3 * k);
+            LumiUi.Outlined(new Rect(r.x + 24 * k, r.y + 8 * k, w, 36 * k), title, f1, new Color(1f, 0.85f, 0.42f), LumiUi.Brown, TextAnchor.MiddleLeft, 1.5f * k);
+            LumiUi.Outlined(new Rect(r.x + 24 * k, r.y + 42 * k, w, 32 * k), goal, f2, Color.white, LumiUi.Brown, TextAnchor.MiddleLeft, 1.5f * k);
+        }
+
+        /// Rennzeit oben in der Mitte (#race: türkis, dunkle Kontur)
+        public static void Race(float seconds, float k)
+        {
+            string s = seconds.ToString(seconds < 10 ? "0.0" : "0");
+            LumiUi.Outlined(new Rect(0, Screen.height * 0.12f, Screen.width, 80 * k), s, Mathf.RoundToInt(62 * k), LumiUi.Hex(0x6fe8d8), LumiUi.Hex(0x1a3a3a), TextAnchor.MiddleCenter, 3 * k);
+        }
+
         /// Boss-Lebensleiste oben in der Mitte (#bossbar): Name, cremefarbener Rahmen, lila Füllung
         public static void BossBar(string bossName, float frac, float k)
         {

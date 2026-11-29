@@ -17,14 +17,14 @@ export const questName = (w, i) => NAMES[(w * QUESTS_PER_KINGDOM + i) % NAMES.le
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // ---------- kleine Modelle für Quest-Gegenstände ----------
-function berry() {
+export function berry() {
   const g = new THREE.Group();
   const b = new THREE.Mesh(new THREE.SphereGeometry(0.26, 24, 16), M.toon(0xff5a8a, { emissive: 0xff2a6a, ei: 0.6 })); g.add(b);
   const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), M.toon(0x5fae4a)); leaf.scale.set(0.16, 0.04, 0.08); leaf.position.set(0.08, 0.27, 0); leaf.rotation.z = 0.4; g.add(leaf);
   g.add(M.glowSprite(0xff7aa8, 1.4, 0.55));
   return g;
 }
-function parcel() {
+export function parcel() {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(roundBox(0.6, 0.45, 0.5, 0.08), M.toon(0xc8955a, { map: null })));
   const r1 = new THREE.Mesh(roundBox(0.62, 0.47, 0.1, 0.03), M.toon(0xd9584a)); g.add(r1);
@@ -33,7 +33,7 @@ function parcel() {
   M.addOutline(g, 0.03);
   return g;
 }
-function flag(color = 0xffd23f) {
+export function flag(color = 0xffd23f) {
   const g = new THREE.Group();
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 3, 16), M.toon(0xfff1d6)); pole.position.y = 1.5; g.add(pole);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), M.toon(0xe8c070, { rough: 0.3, metal: 0.8 })); knob.position.y = 3.05; g.add(knob);
@@ -44,7 +44,7 @@ function flag(color = 0xffd23f) {
   M.addOutline(pole, 0.03);
   return g;
 }
-function wusel() {
+export function wusel() {
   const g = new THREE.Group();
   const body = new THREE.Mesh(pebble(0.38, 2.2), M.toon(0xffe066, { emissive: 0xffb000, ei: 0.5 })); body.position.y = 0.35; g.add(body);
   for (const sx of [-1, 1]) {
@@ -55,7 +55,7 @@ function wusel() {
   M.addOutline(g, 0.03);
   return g;
 }
-function lantern() {
+export function lantern() {
   const g = new THREE.Group();
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 1.6, 16), M.toon(0x6a4a3a)); post.position.y = 0.8; g.add(post);
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.25, 20), M.toon(0x3a2a3a)); cap.position.y = 2.05; g.add(cap);
@@ -65,7 +65,7 @@ function lantern() {
   g.userData = { glass, glow };
   return g;
 }
-function telescope() {
+export function telescope() {
   const g = new THREE.Group();
   const wood = M.toon(0x8a5a3a), brass = M.toon(0xe8c070, { rough: 0.3, metal: 0.85 });
   for (let i = 0; i < 3; i++) {

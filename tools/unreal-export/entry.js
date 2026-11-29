@@ -8,6 +8,7 @@ import { TERRAIN_TEX } from '../../src/terrain.js';
 import * as M from '../../src/models.js';
 import { GameAudio } from '../../src/audio.js';
 import { Level } from '../../src/world.js';
+import * as Q from '../../src/quests.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const vec = (v) => [r3(v.x), r3(v.y), r3(v.z)];
@@ -234,6 +235,7 @@ function levelData(g, L, w, i) {
     gates: L.portals.filter((p) => !p.pipe).map((p) => ({ x: p.x, y: p.y, z: p.z, target: p.target, name: p.name, locked: !!p.locked })),
     ship: (L.interactables.find((it) => it.kind === 'ship') || null) && vec(L.interactables.find((it) => it.kind === 'ship').mesh.position),
     npcs: L.interactables.filter((it) => it.kind !== 'portal' && it.kind !== 'ship').map((it) => ({ kind: it.kind, x: it.x, y: it.y, z: it.z, quest: it.quest ?? null })),
+    lost: L.lost ? { x: L.lost.home.x, y: L.lost.home.y, z: L.lost.home.z } : null,
     quests: L.quests ? L.quests.list.map((q) => ({ i: q.i, type: q.type, name: q.name, o: JSON.parse(JSON.stringify(q.o, (k, v) => (k === 'arena' ? undefined : v))) })) : [],
     enemies: L.enemies.map((e) => ({ type: e.type, pos: vec(e.home), range: e.range, axis: e.axis, speed: e.speed, chase: !!e.chase })),
     movers: L.movers.map((m) => ({ shape: m.col.type === 'cyl' ? 'cyl' : 'box', r: m.col.r || 0, w: m.col.type === 'box' ? r3(m.col.maxX - m.col.minX) : 0, d: m.col.type === 'box' ? r3(m.col.maxZ - m.col.minZ) : 0, h: r3(m.col.maxY - m.col.minY), from: vec(m.from), to: vec(m.to), period: m.period, phase: r3(m.phase - (L.time || 0)), circle: m.circle })),
@@ -358,6 +360,19 @@ window.__lumiExportModels = async () => {
     Bouncer: M.createBouncer(), Crate: M.createCrate(), Moonstone: M.createMoonstone(), Key: M.createKey(), Sign: M.createSign() };
   for (const [n, o] of Object.entries(list)) out[n] = await modelGlb(o, n);
   Object.assign(out, await lumiParts());
+  // Quest-Gegenstände (quests.js), Brummel (Fundbüro), kleine Glimmlinge (Verirrte Kleine) – Glüh-Sprites fallen weg
+  const lost = new THREE.Group();
+  {
+    const b = M.toon(0xb08ad8);
+    lost.add(new THREE.Mesh(new THREE.SphereGeometry(0.35, 14, 10), b));
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), b); e.position.set(sx * 0.25, 0.32, 0); lost.add(e); }
+    const eye = M.toon(0x1a1020);
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), eye); e.position.set(sx * 0.12, 0.08, 0.32); lost.add(e); }
+  }
+  const quest = { QBerry: Q.berry(), QParcel: Q.parcel(), QFlag: Q.flag(), QWusel: Q.wusel(), QLantern: Q.lantern(), QTelescope: Q.telescope(), Brummel: lost };
+  const COLS = [0xffd36b, 0x9fe8ff, 0xc9b6ff, 0xa8f0a0, 0xffb38a, 0xff9ad0];
+  COLS.forEach((c, k) => { quest['Glimmling' + k] = M.createGlimmling(c); });
+  for (const [n, o] of Object.entries(quest)) out[n] = await modelGlb(o, n);
   return out;
 };
 

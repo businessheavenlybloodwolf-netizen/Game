@@ -10,7 +10,7 @@ namespace Lumi
 {
     public class LumiMenu : MonoBehaviour
     {
-        enum Page { None, Pause, Settings, Controls, Title, Slots, SlotActions, Confirm, Travel }
+        enum Page { None, Pause, Settings, Controls, Title, Slots, SlotActions, Confirm, Travel, QuestLog }
         class Item
         {
             public string Label; public Func<string> Value; public Action<int> Change; public Action Activate; public bool Enabled = true;
@@ -86,6 +86,7 @@ namespace Lumi
                     items.Add(new Item { Label = T("ui.resume"), Activate = Close });
                     items.Add(new Item { Label = T("u.settings"), Activate = () => { tab = 0; Show(Page.Settings); } });
                     items.Add(new Item { Label = T("ui.controls"), Activate = () => Show(Page.Controls) });
+                    if (G && G.Quests != null) items.Add(new Item { Label = T("quest.log"), Activate = () => Show(Page.QuestLog) });
                     if (G && G.Index >= 0) items.Add(new Item { Label = LumiText.T("ui.backToKingdom"), Activate = () => { Close(); G.Travel("kingdom", 0); } });
                     items.Add(new Item { Label = LumiText.T("ui.mainMenu"), Activate = () => G.ToTitle() });
                     items.Add(new Item { Label = LumiText.T("ui.quit"), Activate = () => G.QuitGame() });
@@ -158,6 +159,21 @@ namespace Lumi
                         }, () => Show(Page.SlotActions), true)
                     });
                     items.Add(new Item { Label = LumiText.T("ui.back"), Activate = () => Show(Page.Slots, slotSel - 1) });
+                    break;
+                case Page.QuestLog:
+                    if (G.Quests != null)
+                        foreach (var q in G.Quests.List)
+                        {
+                            var qq = q;
+                            string st = qq.State == "done" ? "done" : qq.State == "active" ? "active" : "open";
+                            bool moon = G.Save.moons.Contains($"W{G.World}:q{qq.I}");
+                            items.Add(new Item
+                            {
+                                Label = (moon ? "☾ " : "○ ") + qq.Name + "  ·  " + T($"quest.{qq.Type}.title"),
+                                Value = () => T("quest.st_" + st), Dim = st == "done",
+                            });
+                        }
+                    items.Add(new Item { Label = T("ui.back"), Activate = () => Show(Page.Pause, 3) });
                     break;
                 case Page.Confirm:
                     items.Add(new Item { Label = T("u.yes"), Activate = () => confirmYes?.Invoke() });
@@ -295,7 +311,7 @@ namespace Lumi
             if (G == null) return;
             if (page == Page.None)
             {
-                if (LumiInput.MenuDown && !G.Busy) OpenPause();
+                if (LumiInput.MenuDown && !G.Busy && !LumiDialog.Open) OpenPause();
                 return;
             }
             if (LumiInput.StartDown && (page == Page.Pause || page == Page.Travel)) { Close(); return; }
@@ -328,6 +344,7 @@ namespace Lumi
             switch (page)
             {
                 case Page.Pause: case Page.Travel: Close(); break;
+                case Page.QuestLog: Show(Page.Pause, 3); break;
                 case Page.Title: break; // Titel bleibt offen
                 case Page.Slots: Show(Page.Title, TitleIndex(slotsNew ? 1 : 2)); break;
                 case Page.SlotActions: Show(Page.Slots, slotSel - 1); break;
@@ -386,7 +403,7 @@ namespace Lumi
             {
                 string head = page == Page.Pause ? LumiText.T("ui.pause") : page == Page.Settings ? T("u.settings") : page == Page.Controls ? LumiText.T("ui.controls")
                     : page == Page.Slots ? (slotsNew ? LumiText.T("ui.chooseSlot") : LumiText.T("ui.slots")) : page == Page.SlotActions ? LumiText.T("ui.slot", "n", slotSel)
-                    : page == Page.Travel ? LumiText.T("ui.travel") : "";
+                    : page == Page.Travel ? LumiText.T("ui.travel") : page == Page.QuestLog ? LumiText.T("quest.log") : "";
                 Text(new Rect(x, y, w, 70 * k), head, title, new Color(1f, 0.92f, 0.75f)); y += 90 * k;
                 if (page == Page.Travel) { Text(new Rect(x, y - 24 * k, w, 36 * k), $"{G.Save.MoonCountAll()} {T("ui.moonstones")}", hint, new Color(1f, 0.9f, 0.6f)); y += 24 * k; }
                 if (page == Page.Confirm)

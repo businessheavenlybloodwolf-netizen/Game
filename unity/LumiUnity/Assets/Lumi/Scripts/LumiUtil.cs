@@ -180,6 +180,7 @@ namespace Lumi
         public List<int> keys = new List<int>();          // Welten mit gefundenem Schlüssel
         public List<string> bosses = new List<string>();  // "W0"
         public List<int> seen = new List<int>();          // Welten, deren Einführung gezeigt wurde
+        public List<string> quests = new List<string>();  // erledigte Quests "<welt>-<i>"
         public int sparks;
         public int lastWorld;
         public int upscaler;                              // alt – steht jetzt in LumiSettings

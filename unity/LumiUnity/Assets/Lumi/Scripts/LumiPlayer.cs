@@ -88,7 +88,7 @@ namespace Lumi
         void Update()
         {
             var game = LumiGame.Instance;
-            if (game != null && (game.Paused || game.Busy)) return;
+            if (game != null && (game.Paused || game.Busy || LumiDialog.Open)) return;
             if (LumiInput.JumpDown) { jumpBuffer = BUFFER; }
             if (LumiInput.SpinDown) TrySpin();
             if (LumiInput.PoundDown) TryPound();

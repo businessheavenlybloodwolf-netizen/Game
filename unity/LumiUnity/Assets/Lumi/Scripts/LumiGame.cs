@@ -31,6 +31,10 @@ namespace Lumi
         readonly List<LumiCheckpoint> checkpoints = new List<LumiCheckpoint>();
         readonly List<LumiHazard> hazards = new List<LumiHazard>();
         LumiBossBase boss;
+        public LumiQuests Quests;
+        // Fundbüro: Brummel liegt irgendwo, wird getragen und bei Glimmling Pip abgegeben
+        GameObject lostObj; Vector3 lostHome; string lostState;
+        public const int ShopPrice = 100;
         string bannerA, bannerB;
         Vector3 respawn; float respawnYaw, killY = -60f;
         Vector2 boundC; float boundR;
@@ -63,6 +67,7 @@ namespace Lumi
             LumiText.SetLang(LumiSettings.Current.lang);
             gameObject.AddComponent<LumiMenu>();
             gameObject.AddComponent<LumiAudio>();
+            gameObject.AddComponent<LumiDialog>();
             // vorhandene Kameras/Lichter der (leeren) Szene stören nicht – wir bauen eigene
             foreach (var c in FindObjectsOfType<Camera>()) c.gameObject.SetActive(false);
             var lc = LumiCamera.Create();
@@ -213,6 +218,7 @@ namespace Lumi
             portals.Clear(); npcs.Clear(); enemies.Clear(); crates.Clear(); poundSpots.Clear(); checkpoints.Clear(); hazards.Clear(); boss = null;
             World = w; Index = i; LevelTime = 0f; SparksHere = 0; SparksTotal = 0;
             bannerA = bannerB = null;
+            Quests = null; lostObj = null; lostState = null;
             level = new GameObject(U.LevelKey(w, i)).transform;
 
             var txt = Resources.Load<TextAsset>("Data/" + U.LevelKey(w, i));
@@ -350,18 +356,21 @@ namespace Lumi
             foreach (var v in U.Arr(data, "pipes")) AddPortal(U.Obj(v), true);
             foreach (var v in U.Arr(data, "gates")) AddPortal(U.Obj(v), false);
 
-            var quests = new Dictionary<int, Dictionary<string, object>>();
-            foreach (var v in U.Arr(data, "quests")) { var o = U.Obj(v); quests[(int)U.Num(o, "i")] = o; }
             int ni = 0;
             foreach (var v in U.Arr(data, "npcs"))
             {
                 var o = U.Obj(v); string kind = U.Str(o, "kind");
                 int q = U.Get(o, "quest") == null ? -1 : (int)U.Num(o, "quest");
-                string text = kind == "shop" ? LumiText.T("u.shopSoon") : kind == "lost" ? LumiText.T("npc.lostName") : "…";
-                if (quests.TryGetValue(q, out var qo)) text = $"{U.Str(qo, "name")}: {QuestText(U.Str(qo, "type"))}";
                 var n = Spawn<LumiNpc>("Figur", level, U.XYZ(o));
-                n.Setup(kind, q, text, $"Levels/{key}_Npc_{ni++}");
+                n.Setup(kind, q, "", $"Levels/{key}_Npc_{ni++}");
                 npcs.Add(n);
+            }
+            if (Index < 0 && U.Arr(data, "quests").Count > 0) Quests = new LumiQuests(this, World, level, U.Arr(data, "quests"));
+            if (U.Obj(data, "lost") is Dictionary<string, object> lo && !Save.moons.Contains(MoonKey("lost")))
+            {
+                lostHome = U.XYZ(lo);
+                lostObj = U.Model("Models/Brummel", level) ?? U.Shape(PrimitiveType.Sphere, level, Vector3.zero, Vector3.one * 0.7f, new Color(0.69f, 0.54f, 0.85f));
+                lostObj.transform.position = lostHome; lostState = "lying";
             }
 
             foreach (var v in U.Arr(data, "enemies"))
@@ -500,10 +509,20 @@ namespace Lumi
             if (LumiInput.RayTracingDown) { st.rayTracing = !st.rayTracing; LumiSettings.Store(); LumiSettings.Apply(cam, false); Toast(LumiGraphics.Describe(), 4f); }
             if (LumiInput.InfoDown) Toast(LumiGraphics.Describe() + $"   ·   {1f / Mathf.Max(0.0001f, Time.smoothDeltaTime):0} FPS", 4f);
             if (LumiInput.QuitDown) Quit();
-            if (LumiInput.InteractDown && !Paused) Interact();
+            if (LumiInput.InteractDown && !Paused && !LumiDialog.Open && Time.frameCount != LumiDialog.ClosedFrame) Interact();
             if (Paused || Busy) return;
 
             LevelTime += Time.deltaTime;
+            if (Quests != null && !LumiDialog.Open) Quests.Update(Time.deltaTime, Player);
+            if (lostObj)
+            {
+                if (lostState == "carried") { lostObj.transform.position = Player.Feet + Vector3.up * 1.9f; lostObj.transform.rotation = Player.transform.rotation; }
+                else if (lostState == "lying")
+                {
+                    lostObj.transform.position = lostHome + Vector3.up * Mathf.Sin(LevelTime * 2f) * 0.1f;
+                    if ((lostObj.transform.position - (Player.Feet + Vector3.up * 0.6f)).sqrMagnitude < 1.6f) { lostState = "carried"; Sfx("heart"); Toast(LumiText.T("ui.carry"), 2.5f); }
+                }
+            }
             var f = Player.Feet;
             if (f.y < killY) { Fell(); return; }
             foreach (var h in hazards) if (h.Kills(f)) { Fell(); return; }
@@ -606,7 +625,36 @@ namespace Lumi
         // ---------- für die Bosse ----------
         public void Banner(string title, string sub) { bannerA = title; bannerB = sub; bannerT = 4f; }
         public int AliveEnemies() { int n = 0; foreach (var e in enemies) if (e && e.Alive) n++; return n; }
-        public void SpawnEnemy(string type, Vector3 at, float range)
+        public void AddSparks(int n) { Save.sparks += n; Sfx("oneup"); }
+
+        // Gespräch: Quest-Glimmling, Händlerin Kupferlicht (Laden), Glimmling Pip (Fundbüro) – wie main.js interact()
+        void Talk(LumiNpc n)
+        {
+            Sfx("talk");
+            Vector3 front = n.transform.position + (Player.Feet - n.transform.position) * 0.5f + Vector3.up * 2.2f;
+            if (n.Kind == "quest" && Quests != null)
+            {
+                string text = Quests.Talk(n.Quest);
+                LumiDialog.Say(LumiQuests.QuestName(World, n.Quest), text, "q");
+                return;
+            }
+            string who = LumiText.T("npc." + n.Kind + "Name");
+            if (n.Kind == "shop")
+            {
+                if (Save.moons.Contains(MoonKey("shop"))) LumiDialog.Say(who, LumiText.T("npc.shopDone"), "e");
+                else if (Save.sparks < ShopPrice) LumiDialog.Say(who, LumiText.T("npc.shopPoor", "n", ShopPrice), "e");
+                else LumiDialog.Say(who, LumiText.T("npc.shopSold", "n", ShopPrice), "e", () => { Save.sparks -= ShopPrice; SpawnMoon(front, "shop"); Save.Store(); });
+            }
+            else if (n.Kind == "lost")
+            {
+                if (Save.moons.Contains(MoonKey("lost"))) LumiDialog.Say(who, LumiText.T("npc.lostDone"), "l");
+                else if (lostState == "carried")
+                    LumiDialog.Say(who, LumiText.T("npc.lostThanks"), "l", () => { lostState = "home"; lostObj.transform.position = n.transform.position + new Vector3(0.6f, 0.3f, 0); SpawnMoon(front, "lost"); });
+                else LumiDialog.Say(who, LumiText.T("npc.lostAsk"), "l");
+            }
+        }
+
+        public LumiEnemy SpawnEnemy(string type, Vector3 at, float range)
         {
             string model = null;
             foreach (var cand in new[] { $"Levels/{U.LevelKey(World, Index)}_Enemy_{type}", $"Levels/W{World}_Reich_Enemy_{type}", $"Levels/W0_Reich_Enemy_{type}", $"Levels/W1_Reich_Enemy_{type}", $"Levels/W2_Reich_Enemy_{type}" })
@@ -614,6 +662,7 @@ namespace Lumi
             var e = Spawn<LumiEnemy>(type, level, at);
             e.Setup(type, model, range, true, 2.2f, true);
             enemies.Add(e);
+            return e;
         }
 
         void Interact()
@@ -633,7 +682,7 @@ namespace Lumi
                 Travel(p.TargetType, p.TargetIndex);
                 return;
             }
-            foreach (var n in npcs) if (n && Vector3.Distance(n.transform.position, f) < 3f) { Toast(n.Text, 3.5f); Sfx("talk"); return; }
+            foreach (var n in npcs) if (n && Vector3.Distance(n.transform.position, f) < 3f) { Talk(n); return; }
             if (NearShip(f)) { LumiMenu.Instance.ShowTravel(); Sfx("talk"); }
         }
 
@@ -670,8 +719,15 @@ namespace Lumi
             Spawn<LumiPickup>("Ziel", level, b.Center + Vector3.up * 1.5f).Setup(PickupType.Goal, "goal");
         }
 
+        void OnRespawn()
+        {
+            Quests?.OnRespawn();
+            if (lostObj && lostState == "carried") { lostState = "lying"; lostObj.transform.position = lostHome; }
+        }
+
         void Fell()
         {
+            OnRespawn();
             Player.Health--;
             Sfx("fall");
             if (Player.Health <= 0) { PlayerDied(); return; }
@@ -681,6 +737,7 @@ namespace Lumi
         public void PlayerDied()
         {
             Toast(LumiText.T("u.rest"), 2f);
+            OnRespawn();
             Player.Health = Player.MaxHealth;
             Player.ResetAt(respawn, respawnYaw);
         }
@@ -735,6 +792,12 @@ namespace Lumi
             Label($"{LumiText.T("u.hearts")}  {Player.Health} / {Player.MaxHealth}", 40 * k, 30 * k, big, new Color(1f, 0.4f, 0.5f));
             Label($"{LumiText.T("ui.sparks")}  {SparksHere} / {SparksTotal}", 40 * k, 85 * k, mid, new Color(1f, 0.85f, 0.3f));
             Label($"{LumiText.T("ui.moonstones")}  {MoonsWorld}   ({LumiText.T("u.bossGateAt", "n", BossReq)})", 40 * k, 125 * k, mid, new Color(0.7f, 0.8f, 1f));
+            if (Quests != null && Quests.Active != null && !LumiMenu.Open)
+            {
+                var (qt, qg) = Quests.Tracker(Quests.Active);
+                LumiHud.Quest(qt, qg, k);
+                var left = Quests.RaceLeft; if (left.HasValue) LumiHud.Race(left.Value, k);
+            }
 
             if (bannerT > 0f)
             {
