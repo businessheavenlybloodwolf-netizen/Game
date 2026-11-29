@@ -20,6 +20,9 @@ namespace Lumi
         public bool showFps;
         // Audio (0 … 1)
         public float master = 0.8f, music = 0.7f, sfx = 0.9f;
+        // Spiel
+        public int slot = 1;               // zuletzt benutzter Speicherplatz
+        public string lang = "";          // "" = Systemsprache
         // Steuerung
         public float mouseSens = 1f, padSens = 1f;
         public bool invertY;

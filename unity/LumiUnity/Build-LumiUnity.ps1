@@ -93,6 +93,11 @@ if (-not $SkipExport -and -not (Test-Path (Join-Path $Repo "unreal\LumiUE\Import
   if ($LASTEXITCODE -ne 0) { throw "Export fehlgeschlagen" }
   Pop-Location
 } else { Step "3/5  Export vorhanden" }
+# Texte (6 Sprachen) – schnell, darum immer aktuell halten
+if (Get-Command node -ErrorAction SilentlyContinue) {
+  # über cmd: in PowerShell 5.1 würde Nodes Hinweis auf stderr bei ErrorActionPreference=Stop das Skript abbrechen
+  Push-Location $Repo; cmd /c "node tools/export-i18n.mjs 2>nul"; Pop-Location
+}
 
 # --- 4. Pakete (HDRP, glTFast) ---
 Step "4/5  Pakete installieren (HDRP, glTFast) – der erste Start dauert"

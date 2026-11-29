@@ -167,38 +167,61 @@ namespace Lumi
         }
     }
 
-    // Spielstand (JSON-Datei im Benutzerordner)
+    // Spielstand – 3 Speicherplätze wie im Web-Spiel (JSON-Dateien im Benutzerordner).
+    // Platz 1 = lumi-save.json (ältere Spielstände bleiben gültig), Platz 2/3 = lumi-save-2.json / -3.json
     [Serializable]
     public class LumiSave
     {
+        public const int Slots = 3;
+        public const int BossIndex = 5;
+        public static readonly int[] TravelReq = { 10, 12, 14, 16, 18, 20, 22 }; // Mondsplitter für die Weiterreise (main.js)
+
         public List<string> moons = new List<string>();   // "W0:peak0", "W0:L2:goal"
         public List<int> keys = new List<int>();          // Welten mit gefundenem Schlüssel
         public List<string> bosses = new List<string>();  // "W0"
+        public List<int> seen = new List<int>();          // Welten, deren Einführung gezeigt wurde
         public int sparks;
         public int lastWorld;
-        public int upscaler;                              // LumiGraphics.Upscaler
-        public bool rayTracing = true;
+        public int upscaler;                              // alt – steht jetzt in LumiSettings
+        public bool rayTracing = true;                    // alt – steht jetzt in LumiSettings
 
-        static string Path => System.IO.Path.Combine(Application.persistentDataPath, "lumi-save.json");
+        public static int Slot = 1;
+        static string PathOf(int slot) => System.IO.Path.Combine(Application.persistentDataPath, slot <= 1 ? "lumi-save.json" : $"lumi-save-{slot}.json");
 
-        public static LumiSave Load()
+        public static bool Exists(int slot) => System.IO.File.Exists(PathOf(slot));
+
+        public static LumiSave Load() => Load(Slot);
+        public static LumiSave Load(int slot)
         {
-            try { if (System.IO.File.Exists(Path)) return JsonUtility.FromJson<LumiSave>(System.IO.File.ReadAllText(Path)) ?? new LumiSave(); }
+            try { if (System.IO.File.Exists(PathOf(slot))) return JsonUtility.FromJson<LumiSave>(System.IO.File.ReadAllText(PathOf(slot))) ?? new LumiSave(); }
             catch (Exception e) { Debug.LogWarning("[Lumi] Spielstand nicht lesbar: " + e.Message); }
             return new LumiSave();
         }
 
-        public void Store()
+        public void Store() => Store(Slot);
+        public void Store(int slot)
         {
-            try { System.IO.File.WriteAllText(Path, JsonUtility.ToJson(this, true)); }
+            try { System.IO.File.WriteAllText(PathOf(slot), JsonUtility.ToJson(this, true)); }
             catch (Exception e) { Debug.LogWarning("[Lumi] Speichern fehlgeschlagen: " + e.Message); }
         }
 
+        public static void Delete(int slot) { try { System.IO.File.Delete(PathOf(slot)); } catch (Exception) { } }
+        public static void Copy(int from, int to) { Load(from).Store(to); }
+
+        public bool HasProgress => moons.Count > 0 || bosses.Count > 0 || seen.Count > 0;
+
+        // Mondsplitter einer Welt – der Boss zählt 3 (wie im Web-Spiel)
         public int MoonCount(int world)
         {
-            string p = $"W{world}:"; int n = 0;
-            foreach (var m in moons) if (m.StartsWith(p, StringComparison.Ordinal)) n++;
+            string p = $"W{world}:", bossKey = $"W{world}:L{BossIndex}:"; int n = 0;
+            foreach (var m in moons) if (m.StartsWith(p, StringComparison.Ordinal)) n += m.StartsWith(bossKey, StringComparison.Ordinal) ? 3 : 1;
             return n;
         }
+
+        public int MoonCountAll() { int n = 0; for (int w = 0; w < 8; w++) n += MoonCount(w); return n; }
+        public int BossCount => bosses.Count;
+
+        /// Reich w erreichbar: Reich 0 immer, sonst Boss der Welt davor besiegt + genug Mondsplitter dort
+        public bool KingdomOpen(int w) => w == 0 || (w < 8 && bosses.Contains($"W{w - 1}") && MoonCount(w - 1) >= TravelReq[w - 1]);
     }
 }

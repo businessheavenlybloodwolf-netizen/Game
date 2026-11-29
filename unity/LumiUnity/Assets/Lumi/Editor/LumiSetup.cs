@@ -211,6 +211,14 @@ namespace Lumi.EditorTools
                 string models = Path.Combine(ExportDir, "Models");
                 if (Directory.Exists(models))
                     foreach (var f in Directory.GetFiles(models, "*.glb")) if (Copy(f, $"{res}/Models/{Path.GetFileName(f)}")) n++;
+                // Texte in 6 Sprachen (tools/export-i18n.mjs)
+                string langDir = Path.Combine(RepoRoot, "unreal", "LumiUE", "Content", "Lumi", "Lang");
+                if (Directory.Exists(langDir))
+                {
+                    Directory.CreateDirectory(res + "/Lang");
+                    foreach (var f in Directory.GetFiles(langDir, "*.json")) if (Copy(f, $"{res}/Lang/{Path.GetFileName(f)}")) n++;
+                }
+                else Debug.LogWarning("[Lumi] Texte fehlen: " + langDir + " – im Repo 'node tools/export-i18n.mjs' ausführen.");
                 if (Directory.Exists(DataDir))
                     foreach (var f in Directory.GetFiles(DataDir, "W*.json"))
                     {

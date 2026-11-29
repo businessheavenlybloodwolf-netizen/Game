@@ -10,18 +10,23 @@ namespace Lumi
 {
     public class LumiMenu : MonoBehaviour
     {
-        enum Page { None, Pause, Settings, Controls }
+        enum Page { None, Pause, Settings, Controls, Title, Slots, SlotActions, Confirm, Travel }
         class Item
         {
             public string Label; public Func<string> Value; public Action<int> Change; public Action Activate; public bool Enabled = true;
+            public bool Dim; public string Info; // Dim: grau, aber wählbar (z. B. gesperrte Welt; Info erklärt warum)
         }
 
         public static LumiMenu Instance;
         public static bool Open => Instance != null && Instance.page != Page.None;
+        public static bool InTitle => Instance != null && (Instance.page == Page.Title || Instance.page == Page.Slots || Instance.page == Page.SlotActions
+            || (Instance.page == Page.Confirm && Instance.confirmFromTitle) || (Instance.page == Page.Settings && Instance.settingsFromTitle));
 
         Page page = Page.None;
         int sel, tab;
-        static readonly string[] Tabs = { "Grafik", "Audio", "Steuerung" };
+        static readonly string[] Tabs = { "Grafik", "Audio", "Steuerung", "Spiel" };
+        bool slotsNew, confirmFromTitle, settingsFromTitle; int slotSel = 1;
+        string confirmText; Action confirmYes, confirmNo;
         List<Item> items = new List<Item>();
         Vector2 lastMouse;
         GUIStyle title, row, val, hint, tabSt;
@@ -43,21 +48,31 @@ namespace Lumi
             while (sel < items.Count - 1 && !items[sel].Enabled) sel++;
         }
 
-        void OpenPause() { G.SetPaused(true); Show(Page.Pause); }
+        void OpenPause() { G.SetPaused(true); settingsFromTitle = false; Show(Page.Pause); }
+        public void ShowTitle() { G.SetPaused(true); settingsFromTitle = false; confirmFromTitle = false; Show(Page.Title); }
+        public void ShowTravel() { G.SetPaused(true); Show(Page.Travel, G.World); }
+        void Confirm(string text, Action yes, Action no, bool fromTitle)
+        {
+            confirmText = text; confirmYes = yes; confirmNo = no; confirmFromTitle = fromTitle;
+            Show(Page.Confirm, 1); // „Nein“ vorausgewählt
+        }
 
-        // Diagnose: 0 = Pause, 1..3 = Einstellungen (Reiter), 4 = Steuerung, -1 = schließen
+        // Diagnose: 0 = Pause, 1..3 = Einstellungen (Reiter), 4 = Steuerung, 5 = Titel, 6 = Spielstände, 7 = Reisekarte, -1 = schließen
         public void DiagShow(int what)
         {
             if (what < 0) { Close(); return; }
             G.SetPaused(true);
-            if (what == 0) Show(Page.Pause); else if (what == 4) Show(Page.Controls); else { tab = what - 1; Show(Page.Settings); }
+            if (what == 0) Show(Page.Pause); else if (what == 4) Show(Page.Controls); else if (what == 5) Show(Page.Title);
+            else if (what == 6) { slotsNew = true; Show(Page.Slots); } else if (what == 7) Show(Page.Travel, 1); else { tab = what - 1; Show(Page.Settings); }
         }
         void Close() { page = Page.None; G.SetPaused(false); }
+        /// Menü ausblenden, ohne die Pause zu ändern (LumiGame lädt gerade ein Reich)
+        public void Hide() { page = Page.None; settingsFromTitle = false; confirmFromTitle = false; }
 
         void Changed(bool display = false)
         {
             LumiSettings.Store();
-            LumiSettings.Apply(G ? G.Cam : null, display);
+            LumiSettings.Apply(G ? G.Cam : null, display && !LumiGame.DiagMode);
         }
 
         // ---------- Einträge ----------
@@ -70,8 +85,99 @@ namespace Lumi
                     items.Add(new Item { Label = "Weiterspielen", Activate = Close });
                     items.Add(new Item { Label = "Einstellungen", Activate = () => { tab = 0; Show(Page.Settings); } });
                     items.Add(new Item { Label = "Steuerung", Activate = () => Show(Page.Controls) });
-                    if (G && G.Index >= 0) items.Add(new Item { Label = "Zurück ins Reich", Activate = () => { Close(); G.Travel("kingdom", 0); } });
-                    items.Add(new Item { Label = "Spiel beenden", Activate = () => G.QuitGame() });
+                    if (G && G.Index >= 0) items.Add(new Item { Label = LumiText.T("ui.backToKingdom"), Activate = () => { Close(); G.Travel("kingdom", 0); } });
+                    items.Add(new Item { Label = LumiText.T("ui.mainMenu"), Activate = () => G.ToTitle() });
+                    items.Add(new Item { Label = LumiText.T("ui.quit"), Activate = () => G.QuitGame() });
+                    break;
+                case Page.Title:
+                    if (G.Save.HasProgress)
+                        items.Add(new Item { Label = $"{LumiText.T("ui.continue")} · {LumiText.T("ui.slot", "n", LumiSave.Slot)}", Activate = () => G.EnterKingdom(G.Save.lastWorld) });
+                    items.Add(new Item { Label = LumiText.T("ui.newGame"), Activate = () => { slotsNew = true; Show(Page.Slots, LumiSave.Slot - 1); } });
+                    items.Add(new Item { Label = LumiText.T("ui.slots"), Activate = () => { slotsNew = false; Show(Page.Slots, LumiSave.Slot - 1); } });
+                    items.Add(new Item { Label = "Einstellungen", Activate = () => { tab = 0; settingsFromTitle = true; Show(Page.Settings); } });
+                    items.Add(new Item { Label = LumiText.T("ui.quit"), Activate = () => G.QuitGame() });
+                    break;
+                case Page.Slots:
+                    for (int n = 1; n <= LumiSave.Slots; n++)
+                    {
+                        int slot = n;
+                        var sv = slot == LumiSave.Slot ? G.Save : LumiSave.Load(slot);
+                        bool used = sv.HasProgress;
+                        items.Add(new Item
+                        {
+                            Label = (slot == LumiSave.Slot ? "> " : "") + LumiText.T("ui.slot", "n", slot),
+                            Value = () => used ? $"{sv.MoonCountAll()} Mondsplitter  ·  {sv.BossCount} / 7 Splitter" : LumiText.T("ui.slotEmpty"),
+                            Activate = () =>
+                            {
+                                if (slotsNew)
+                                {
+                                    if (used) Confirm(LumiText.T("ui.overwriteSlot", "n", slot), () => G.NewGame(slot), () => Show(Page.Slots, slot - 1), true);
+                                    else G.NewGame(slot);
+                                }
+                                else if (used) { slotSel = slot; Show(Page.SlotActions); }
+                                else G.NewGame(slot);
+                            }
+                        });
+                    }
+                    items.Add(new Item { Label = LumiText.T("ui.back"), Activate = () => Show(Page.Title, TitleIndex(slotsNew ? 1 : 2)) });
+                    break;
+                case Page.SlotActions:
+                    items.Add(new Item { Label = LumiText.T("ui.play"), Activate = () => { G.UseSlot(slotSel); G.EnterKingdom(G.Save.lastWorld); } });
+                    for (int m = 1; m <= LumiSave.Slots; m++)
+                    {
+                        if (m == slotSel) continue;
+                        int to = m;
+                        items.Add(new Item
+                        {
+                            Label = $"{LumiText.T("ui.copyTo")} {LumiText.T("ui.slot", "n", to)}",
+                            Activate = () =>
+                            {
+                                Action doCopy = () =>
+                                {
+                                    if (slotSel == LumiSave.Slot) G.Save.Store();
+                                    LumiSave.Copy(slotSel, to);
+                                    if (to == LumiSave.Slot) G.Save = LumiSave.Load(to);
+                                    G.Toast(LumiText.T("ui.copied", "n", to), 2.5f);
+                                    Show(Page.Slots, to - 1);
+                                };
+                                if (LumiSave.Load(to).HasProgress) Confirm(LumiText.T("ui.overwriteSlot", "n", to), doCopy, () => Show(Page.SlotActions), true);
+                                else doCopy();
+                            }
+                        });
+                    }
+                    items.Add(new Item
+                    {
+                        Label = LumiText.T("ui.delete"),
+                        Activate = () => Confirm(LumiText.T("ui.deleteConfirm", "n", slotSel), () =>
+                        {
+                            LumiSave.Delete(slotSel);
+                            if (slotSel == LumiSave.Slot) G.Save = new LumiSave();
+                            G.Toast(LumiText.T("ui.deleted", "n", slotSel), 2.5f);
+                            Show(Page.Slots, slotSel - 1);
+                        }, () => Show(Page.SlotActions), true)
+                    });
+                    items.Add(new Item { Label = LumiText.T("ui.back"), Activate = () => Show(Page.Slots, slotSel - 1) });
+                    break;
+                case Page.Confirm:
+                    items.Add(new Item { Label = "Ja", Activate = () => confirmYes?.Invoke() });
+                    items.Add(new Item { Label = "Nein", Activate = () => confirmNo?.Invoke() });
+                    break;
+                case Page.Travel:
+                    for (int w = 0; w < 8; w++)
+                    {
+                        int ww = w;
+                        bool open = G.Save.KingdomOpen(w), here = w == G.World && G.Index < 0;
+                        items.Add(new Item
+                        {
+                            Label = $"{w + 1} · " + (open ? LumiText.WorldName(w) : "???"),
+                            Value = () => $"{G.Save.MoonCount(ww)} Mondsplitter" + (G.Save.bosses.Contains($"W{ww}") ? "  ·  Splitter" : ""),
+                            Dim = !open,
+                            Info = here ? LumiText.T("ui.here") : open ? null
+                                 : LumiText.T("ui.needTravel", "boss", LumiText.BossName(w - 1), "n", LumiSave.TravelReq[w - 1], "name", LumiText.WorldName(w - 1)),
+                            Activate = () => { if (here) Close(); else if (open) { page = Page.None; G.EnterKingdom(ww); } else LumiGame.Sfx("hurt"); }
+                        });
+                    }
+                    items.Add(new Item { Label = LumiText.T("ui.back"), Activate = Close });
                     break;
                 case Page.Controls:
                     items.Add(new Item { Label = "Zurück", Activate = () => Show(Page.Pause, 2) });
@@ -79,8 +185,9 @@ namespace Lumi
                 case Page.Settings:
                     if (tab == 0) BuildGraphics();
                     else if (tab == 1) BuildAudio();
-                    else BuildControls();
-                    items.Add(new Item { Label = "Zurück", Activate = () => Show(Page.Pause, 1) });
+                    else if (tab == 2) BuildControls();
+                    else BuildGame();
+                    items.Add(new Item { Label = LumiText.T("ui.back"), Activate = SettingsBack });
                     break;
             }
         }
@@ -125,6 +232,36 @@ namespace Lumi
             items.Add(new Item { Label = "FPS anzeigen", Value = () => OnOff(S.showFps), Change = d => { S.showFps = !S.showFps; Changed(); } });
         }
 
+        void BuildGame()
+        {
+            items.Add(new Item
+            {
+                Label = LumiText.T("ui.language"),
+                Value = () => S.lang == "" ? "Automatisch (" + LangName(LumiText.Lang) + ")" : LangName(S.lang),
+                Change = d =>
+                {
+                    var l = LumiText.Languages;
+                    int i = l.FindIndex(x => x.Key == S.lang); // -1 = automatisch
+                    i = Wrap(i + 1 + d, l.Count + 1) - 1;
+                    S.lang = i < 0 ? "" : l[i].Key;
+                    LumiText.SetLang(S.lang);
+                    LumiSettings.Store();
+                    Show(Page.Settings, sel); // Texte in neuer Sprache aufbauen
+                }
+            });
+        }
+
+        static string LangName(string code) { foreach (var kv in LumiText.Languages) if (kv.Key == code) return kv.Value; return code; }
+
+        // Position im Titelmenü (ohne „Fortsetzen“ verschiebt sich alles um eins)
+        int TitleIndex(int i) => G.Save.HasProgress ? i : i - 1;
+
+        void SettingsBack()
+        {
+            if (settingsFromTitle) { settingsFromTitle = false; Show(Page.Title, TitleIndex(3)); }
+            else Show(Page.Pause, 1);
+        }
+
         void BuildAudio()
         {
             items.Add(new Item { Label = "Gesamtlautstärke", Value = () => Pct(S.master), Change = d => { S.master = Mathf.Clamp01(Mathf.Round((S.master + d * 0.05f) * 20f) / 20f); Changed(); } });
@@ -159,7 +296,7 @@ namespace Lumi
                 if (LumiInput.MenuDown && !G.Busy) OpenPause();
                 return;
             }
-            if (LumiInput.StartDown) { Close(); return; }
+            if (LumiInput.StartDown && (page == Page.Pause || page == Page.Travel)) { Close(); return; }
             if (LumiInput.BackDown) { Back(); return; }
 
             if (page == Page.Settings)
@@ -185,8 +322,16 @@ namespace Lumi
 
         void Back()
         {
-            if (page == Page.Pause) Close();
-            else Show(Page.Pause, page == Page.Settings ? 1 : 2);
+            switch (page)
+            {
+                case Page.Pause: case Page.Travel: Close(); break;
+                case Page.Title: break; // Titel bleibt offen
+                case Page.Slots: Show(Page.Title, TitleIndex(slotsNew ? 1 : 2)); break;
+                case Page.SlotActions: Show(Page.Slots, slotSel - 1); break;
+                case Page.Confirm: confirmNo?.Invoke(); break;
+                case Page.Settings: SettingsBack(); break;
+                default: Show(Page.Pause, 2); break;
+            }
         }
 
         // ---------- Zeichnen ----------
@@ -223,11 +368,30 @@ namespace Lumi
             if (page == Page.None) return;
 
             var e = Event.current;
-            Box(new Rect(0, 0, Screen.width, Screen.height), new Color(0.05f, 0.03f, 0.12f, 0.62f));
+            Box(new Rect(0, 0, Screen.width, Screen.height), new Color(0.05f, 0.03f, 0.12f, InTitle ? 0.45f : 0.62f));
             float w = 900 * k, rowH = 54 * k;
             float x = (Screen.width - w) / 2f, y = Screen.height * 0.14f;
-            string head = page == Page.Pause ? "Pause" : page == Page.Settings ? "Einstellungen" : "Steuerung";
-            Text(new Rect(x, y, w, 70 * k), head, title, new Color(1f, 0.92f, 0.75f)); y += 90 * k;
+            if (page == Page.Title)
+            {
+                // Logo wie im Web-Spiel: LUMI + Untertitel
+                var logo = new GUIStyle(title) { fontSize = Mathf.RoundToInt(150 * k) };
+                Text(new Rect(0, y - 40 * k, Screen.width, 180 * k), "LUMI", logo, new Color(1f, 0.85f, 0.45f));
+                Text(new Rect(0, y + 130 * k, Screen.width, 60 * k), LumiText.T("ui.subtitle"), title, new Color(1f, 0.95f, 0.85f));
+                y += 240 * k;
+            }
+            else
+            {
+                string head = page == Page.Pause ? LumiText.T("ui.pause") : page == Page.Settings ? "Einstellungen" : page == Page.Controls ? LumiText.T("ui.controls")
+                    : page == Page.Slots ? (slotsNew ? LumiText.T("ui.chooseSlot") : LumiText.T("ui.slots")) : page == Page.SlotActions ? LumiText.T("ui.slot", "n", slotSel)
+                    : page == Page.Travel ? LumiText.T("ui.travel") : "";
+                Text(new Rect(x, y, w, 70 * k), head, title, new Color(1f, 0.92f, 0.75f)); y += 90 * k;
+                if (page == Page.Travel) { Text(new Rect(x, y - 24 * k, w, 36 * k), $"{G.Save.MoonCountAll()} Mondsplitter", hint, new Color(1f, 0.9f, 0.6f)); y += 24 * k; }
+                if (page == Page.Confirm)
+                {
+                    var wrap = new GUIStyle(row) { wordWrap = true, alignment = TextAnchor.MiddleCenter };
+                    Text(new Rect(x, y - 40 * k, w, 140 * k), confirmText, wrap, Color.white); y += 120 * k;
+                }
+            }
 
             if (page == Page.Settings)
             {
@@ -252,7 +416,7 @@ namespace Lumi
                 if (mouseMoved && it.Enabled && r.Contains(e.mousePosition)) sel = i;
                 bool on = i == sel;
                 Box(r, on ? new Color(0.98f, 0.78f, 0.35f, 0.92f) : new Color(1, 1, 1, 0.08f));
-                var tc = !it.Enabled ? new Color(1, 1, 1, 0.35f) : on ? new Color(0.2f, 0.1f, 0.05f) : Color.white;
+                var tc = !it.Enabled ? new Color(1, 1, 1, 0.35f) : on ? new Color(0.2f, 0.1f, 0.05f) : it.Dim ? new Color(1, 1, 1, 0.5f) : Color.white;
                 if (it.Value == null)
                 {
                     var c = new GUIStyle(row) { alignment = TextAnchor.MiddleCenter };
@@ -265,16 +429,22 @@ namespace Lumi
                     var vr = new Rect(x + w * 0.5f, r.y, w * 0.5f - 12 * k, r.height);
                     var left = new Rect(vr.x, vr.y, 50 * k, vr.height);
                     var right = new Rect(vr.xMax - 50 * k, vr.y, 50 * k, vr.height);
-                    if (it.Enabled) { Text(left, "<", val, tc); Text(right, ">", val, tc); }
+                    if (it.Enabled && it.Change != null) { Text(left, "<", val, tc); Text(right, ">", val, tc); }
                     Text(new Rect(left.xMax, vr.y, vr.width - 100 * k, vr.height), it.Value(), val, tc);
-                    if (e.type == EventType.MouseDown && r.Contains(e.mousePosition) && it.Enabled && it.Change != null)
+                    if (e.type == EventType.MouseDown && r.Contains(e.mousePosition) && it.Enabled)
                     {
-                        sel = i;
-                        int d = left.Contains(e.mousePosition) || e.button == 1 ? -1 : 1;
-                        it.Change(d); e.Use();
+                        sel = i; e.Use();
+                        if (it.Change != null) it.Change(left.Contains(e.mousePosition) || e.button == 1 ? -1 : 1);
+                        else { it.Activate?.Invoke(); return; }
                     }
                 }
                 y += rowH;
+            }
+
+            if (sel >= 0 && sel < items.Count && !string.IsNullOrEmpty(items[sel].Info))
+            {
+                var wrap = new GUIStyle(hint) { wordWrap = true };
+                Text(new Rect(x, y + 6 * k, w, 60 * k), items[sel].Info, wrap, new Color(1f, 0.9f, 0.6f));
             }
 
             string h = page == Page.Settings

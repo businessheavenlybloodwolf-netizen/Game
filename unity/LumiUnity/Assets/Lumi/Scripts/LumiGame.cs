@@ -36,6 +36,7 @@ namespace Lumi
         string toast = ""; float toastT, bannerT;
         Camera cam; int lastW, lastH;
         public Camera Cam => cam;
+        public static bool DiagMode => Array.IndexOf(Environment.GetCommandLineArgs(), "-lumi-diag") >= 0;
         public void QuitGame() => Quit();
 
         // ---------- Start ----------
@@ -54,8 +55,11 @@ namespace Lumi
             Application.targetFrameRate = -1;
             QualitySettings.vSyncCount = 0;
             Physics.autoSyncTransforms = true;
+            LumiSettings.Load(LumiSave.Load(1));               // ältere Spielstände: Grafik-Einstellungen übernehmen
+            LumiSave.Slot = Mathf.Clamp(LumiSettings.Current.slot, 1, LumiSave.Slots);
+            if (DiagMode) { LumiSave.Slot = 99; LumiSave.Delete(99); } // Diagnose: eigener, leerer Spielstand (lumi-save-99.json)
             Save = LumiSave.Load();
-            LumiSettings.Load(Save);
+            LumiText.SetLang(LumiSettings.Current.lang);
             gameObject.AddComponent<LumiMenu>();
             // vorhandene Kameras/Lichter der (leeren) Szene stören nicht – wir bauen eigene
             foreach (var c in FindObjectsOfType<Camera>()) c.gameObject.SetActive(false);
@@ -65,7 +69,7 @@ namespace Lumi
             Player = LumiPlayer.Create();
             DontDestroyOnLoad(Player.gameObject);
             lc.Target = Player.transform;
-            LumiSettings.Apply(cam, true);
+            LumiSettings.Apply(cam, !DiagMode); // Diagnose: Fenstergröße aus der Kommandozeile behalten
             lastW = Screen.width; lastH = Screen.height;
             Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
         }
@@ -73,6 +77,7 @@ namespace Lumi
         void Start()
         {
             Load(Mathf.Clamp(Save.lastWorld, 0, 7), -1, null);
+            if (!DiagMode) LumiMenu.Instance.ShowTitle();
             // Diagnose:  Lumi.exe -lumi-diag <bild.png>  → nach 8 s Bildschirmfoto + Grafikwerte ins Log, dann beenden
             var args = Environment.GetCommandLineArgs();
             int di = Array.IndexOf(args, "-lumi-diag");
@@ -121,7 +126,7 @@ namespace Lumi
             LumiInput.DiagMove = Vector2.zero; LumiInput.DiagJumpHeld = false;
             Debug.Log($"[Lumi-Diag] nach Lauf: pos={Player.transform.position} boden={Player.Grounded}");
             // Menüs (0 Pause, 1-3 Einstellungs-Reiter, 4 Steuerung)
-            string[] menus = { "menue-pause", "menue-grafik", "menue-audio", "menue-steuerung-einst", "menue-steuerung" };
+            string[] menus = { "menue-pause", "menue-grafik", "menue-audio", "menue-steuerung-einst", "menue-steuerung", "menue-titel", "menue-spielstaende", "menue-reise" };
             for (int m = 0; m < menus.Length; m++)
             {
                 LumiMenu.Instance.DiagShow(m);
@@ -134,6 +139,41 @@ namespace Lumi
         }
 
         public int MoonsWorld => Save.MoonCount(World);
+        bool hasShip; Vector3 shipPos;
+        bool NearShip(Vector3 f) => hasShip && Flat(shipPos, f) < 6f && Mathf.Abs(shipPos.y - f.y) < 8f;
+
+        // ---------- Spielstände, Reisen, Hauptmenü ----------
+        public void UseSlot(int n)
+        {
+            if (n != LumiSave.Slot) Save.Store();
+            LumiSave.Slot = n; LumiSettings.Current.slot = n; LumiSettings.Store();
+            Save = LumiSave.Load(n);
+        }
+
+        public void NewGame(int n)
+        {
+            LumiSave.Slot = n; LumiSettings.Current.slot = n; LumiSettings.Store();
+            Save = new LumiSave(); Save.Store();
+            EnterKingdom(0);
+        }
+
+        public void EnterKingdom(int w)
+        {
+            if (LumiMenu.Instance) LumiMenu.Instance.Hide();
+            SetPaused(false);
+            w = Mathf.Clamp(w, 0, 7);
+            if (!Save.seen.Contains(w)) Save.seen.Add(w);
+            Save.lastWorld = w; Save.Store();
+            Load(w, -1, null);
+        }
+
+        public void ToTitle()
+        {
+            Save.Store();
+            CancelInvoke();
+            Load(Mathf.Clamp(Save.lastWorld, 0, 7), -1, null);
+            LumiMenu.Instance.ShowTitle();
+        }
         public int BossReq => 5 + World;
         string MoonKey(string id) => Index < 0 ? $"W{World}:{id}" : $"W{World}:L{Index}:{id}";
 
@@ -252,6 +292,8 @@ namespace Lumi
             }
             if (U.Get(data, "key") is List<object> kp && !Save.keys.Contains(World)) Spawn<LumiPickup>("Schlüssel", level, U.Vec(kp)).Setup(PickupType.Key, "key");
             if (U.Get(data, "goal") is List<object> gp) Spawn<LumiPickup>("Ziel", level, U.Vec(gp)).Setup(PickupType.Goal, "goal");
+            hasShip = Index < 0 && U.Get(data, "ship") is List<object> sp && sp.Count == 3;
+            if (hasShip) shipPos = U.Vec(U.Get(data, "ship"));
 
             foreach (var v in U.Arr(data, "checkpoints"))
             {
@@ -466,8 +508,10 @@ namespace Lumi
                     break;
                 case PickupType.Heart: Player.Heal(); Sfx("heart"); break;
                 case PickupType.Moon:
+                    int before = MoonsWorld;
                     if (!Save.moons.Contains(MoonKey(pk.Id))) Save.moons.Add(MoonKey(pk.Id));
                     Save.Store();
+                    ShipReadyHint(before);
                     Toast($"Mondstein! Mondsteine: {MoonsWorld}");
                     Sfx("moon");
                     foreach (var p in portals) if (p.TargetType == "boss" && p.Locked && MoonsWorld >= BossReq) { p.Locked = false; p.Refresh(); Toast("Das Boss-Tor hat sich geöffnet!", 3f); }
@@ -479,8 +523,10 @@ namespace Lumi
                     Sfx("key");
                     break;
                 case PickupType.Goal:
+                    int before2 = MoonsWorld;
                     if (!Save.moons.Contains(MoonKey("goal"))) Save.moons.Add(MoonKey("goal"));
                     Save.Store();
+                    ShipReadyHint(before2);
                     Toast($"{Title} geschafft! Mondsteine: {MoonsWorld}", 4f);
                     Sfx("goal");
                     Busy = true;
@@ -490,6 +536,13 @@ namespace Lumi
         }
 
         void BackToKingdom() { Travel("kingdom", 0); }
+
+        void ShipReadyHint(int before)
+        {
+            int now = MoonsWorld;
+            if (World < 7 && Save.bosses.Contains($"W{World}") && before < LumiSave.TravelReq[World] && now >= LumiSave.TravelReq[World])
+                Toast(LumiText.T("ui.shipReady"), 3.5f);
+        }
 
         public void ReachCheckpoint(LumiCheckpoint c)
         {
@@ -541,6 +594,7 @@ namespace Lumi
                 return;
             }
             foreach (var n in npcs) if (n && Vector3.Distance(n.transform.position, f) < 3f) { Toast(n.Text, 3.5f); Sfx("talk"); return; }
+            if (NearShip(f)) { LumiMenu.Instance.ShowTravel(); Sfx("talk"); }
         }
 
         public void Travel(string type, int idx)
@@ -572,7 +626,7 @@ namespace Lumi
         {
             if (!Save.bosses.Contains($"W{World}")) Save.bosses.Add($"W{World}");
             Save.Store();
-            Toast("Boss besiegt!", 4f);
+            Toast(LumiText.T("ui.bossDefeated", "name", LumiText.BossName(World)), 4f);
             Spawn<LumiPickup>("Ziel", level, b.Center + Vector3.up * 1.5f).Setup(PickupType.Goal, "goal");
         }
 
@@ -628,6 +682,7 @@ namespace Lumi
 
         void OnGUI()
         {
+            if (LumiMenu.InTitle) return; // Titelbildschirm: keine Spielanzeige
             float k = Screen.height / 1080f;
             // ohne Umbruch: sonst bricht CalcSize-Text um und die zweite Zeile wird abgeschnitten ("Herzen 3 /")
             if (big == null) { big = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = false }; mid = new GUIStyle(GUI.skin.label) { wordWrap = false }; small = new GUIStyle(GUI.skin.label) { wordWrap = false }; }
@@ -666,6 +721,7 @@ namespace Lumi
         {
             foreach (var p in portals) if (p) yield return (p.Label, p.LabelPos, p.Locked ? Color.gray : p.TargetType == "bonus" ? new Color(1f, 0.82f, 0.25f) : new Color(0.44f, 0.91f, 0.85f));
             foreach (var n in npcs) if (n) yield return (n.Label, n.LabelPos, new Color(1f, 0.9f, 0.47f));
+            if (hasShip) yield return ("Leuchtfeder – " + LumiText.T("ui.travel") + " (E)", shipPos + Vector3.up * 2.5f, new Color(1f, 0.85f, 0.5f));
         }
     }
 }
