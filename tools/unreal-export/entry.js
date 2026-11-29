@@ -37,7 +37,13 @@ function collectDynamic(L) {
   if (L.lost) addObj(L.lost.mesh);
   if (L.sparkMesh) addObj(L.sparkMesh);
   if (L.sky) addObj(L.sky);
-  if (L.boss) addObj(L.boss.mesh);
+  if (L.boss) {
+    addObj(L.boss.mesh);
+    const B = L.boss;
+    for (const f of B.fists || []) addObj(f.g);          // Golem-Fäuste (bewegen sich frei in der Arena)
+    for (const pl of B.pillars || []) addObj(pl.g);      // Kristallsäulen (zerbrechen)
+    for (const k of ['line', 'mound', 'ice']) if (B[k]) addObj(B[k]); // Ziellinie, Sandhügel, Eisboden
+  }
   if (L.quests) { addObj(L.quests.beam); for (const q of L.quests.list) addObj(q.mark); }
   if (L.rings) for (const r of L.rings.rings) addObj(r.mesh);
   return s;
@@ -244,9 +250,69 @@ function levelData(g, L, w, i) {
     hazardStyle: L.worldDef.id,
     bound: L.terrain ? L.terrain.bound : null,
     killY: L.killY > -1e5 ? L.killY : null,
-    boss: L.boss ? { type: L.boss.cfg.type, center: vec(L.boss.center), arenaR: L.boss.arenaR, hp: L.boss.maxHp } : null,
+    boss: L.boss ? { type: L.boss.cfg.type, center: vec(L.boss.center), arenaR: L.boss.arenaR, hp: L.boss.maxHp, speed: L.boss.speed, final: !!L.boss.cfg.final } : null,
   };
   return d;
+}
+
+// Boss in bewegliche Teile zerlegen (wie die Lumi-Teile): Hauptteil + Teile mit eigener Ruhelage und Eltern-Teil.
+// Ergebnis: meta (für die Leveldaten) und je Teil die verschmolzene Geometrie im eigenen Koordinatensystem.
+const BOSS_PARTS = {
+  bulb: (u) => [['body', u.body], ['leaves', u.leaves]],
+  beast: (u) => [['body', u.body], ['head', u.head], ...u.legs.map((l, i) => ['leg' + i, l])],
+  ship: (u) => [['captain', u.captain], ['cannon', u.cannon], ['prop', u.prop]],
+  golem: (u) => [['body', u.body], ...u.fists.map((f, i) => ['fist' + i, f])],
+  frost: (u) => [['body', u.body]],
+  worm: (u) => [['head', u.head], ['tail', u.tail], ['gem', u.gem], ...u.segs.map((sg, i) => ['seg' + i, sg.mesh, sg.r])],
+  squid: (u) => [['body', u.body], ...u.tentacles.map((t, i) => ['tent' + i, t])],
+  final: (u) => [['body', u.body], ['gem', u.gem], ['puffs', u.puffs], ['pupils', u.pupils], ...u.hands.map((h, i) => ['hand' + i, h])],
+};
+function prepareBossParts(B) {
+  const m = B.mesh, keep = [m.position.clone(), m.rotation.clone(), m.scale.clone()];
+  m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
+  const type = B.cfg.type || 'final';
+  const fn = BOSS_PARTS[type];
+  const list = fn ? fn(B.model.userData).filter((e) => e[1] && e[1].isObject3D) : [];
+  const parts = new Set(list.map((e) => e[1]));
+  const meshesOf = (o) => { const a = []; o.traverse((q) => { if (q.isMesh) a.push(q); }); return a; };
+  // unsichtbare Teile (z. B. Wurmschwanz unter dem Sand) trotzdem exportieren
+  const vis = []; m.traverse((q) => { vis.push([q, q.visible]); q.visible = true; });
+  for (const [, o] of list) { let q = o; while (q) { if (!q.visible) { vis.push([q, false]); q.visible = true; } q = q.parent; } }
+  for (const [, o] of list) o.updateMatrixWorld(true);
+  m.updateMatrixWorld(true);
+  const all = new Set(list.flatMap((e) => meshesOf(e[1])));
+  const out = { meta: [], geo: [] };
+  const main = mergeObject(m, all, m.matrixWorld.clone().invert(), null, 0);
+  out.geo.push(['Boss', main.meshes]);
+  const tmp = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+  for (const [name, o, r] of list) {
+    // Eltern-Teil = nächster Vorfahr, der selbst ein Teil ist (sonst der Boss selbst)
+    let par = o.parent; while (par && par !== m && !parts.has(par)) par = par.parent;
+    const parentName = par && parts.has(par) ? list.find((e) => e[1] === par)[0] : 'root';
+    const parentWorld = parentName === 'root' ? m.matrixWorld : par.matrixWorld;
+    tmp.copy(parentWorld).invert().multiply(o.matrixWorld).decompose(pos, quat, scl);
+    // eigene Geometrie ohne die Teile, die darunter hängen
+    const skip = new Set();
+    for (const [, q] of list) if (q !== o) { let a = q.parent; while (a && a !== o) a = a.parent; if (a === o) for (const x of meshesOf(q)) skip.add(x); }
+    const g = mergeObject(o, skip, o.matrixWorld.clone().invert(), null, 0);
+    out.geo.push(['Boss_' + name, g.meshes]);
+    out.meta.push({ name, parent: parentName, p: pos.toArray(), q: quat.toArray(), s: scl.toArray(), r: r ?? null, mesh: g.meshes.length > 0 });
+  }
+  // Kristallsäule (Splitterzahn) als eigenes Modell
+  if (B.pillars && B.pillars.length) {
+    const pg = B.pillars[0].g; pg.updateMatrixWorld(true);
+    out.geo.push(['BossPillar', mergeObject(pg, null, pg.matrixWorld.clone().invert(), null, 0).meshes]);
+  }
+  for (const [q, v] of vis) q.visible = v;
+  m.position.copy(keep[0]); m.rotation.copy(keep[1]); m.scale.copy(keep[2]);
+  return out;
+}
+
+async function meshesGlb(meshes, name) {
+  if (!meshes || !meshes.length) return null;
+  const scene = new THREE.Scene();
+  meshes[0].name = name; scene.add(meshes[0]);
+  return toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
 }
 
 window.__lumiExport = async (w, i) => {
@@ -254,7 +320,10 @@ window.__lumiExport = async (w, i) => {
   g.loadLevel(w, i);
   const L = g.level;
   // Spieldaten sofort nach dem Laden erfassen – während des (asynchronen) glTF-Exports läuft das Spiel weiter
-  const json = JSON.stringify(levelData(g, L, w, i));
+  const data = levelData(g, L, w, i);
+  const bossParts = L.boss ? prepareBossParts(L.boss) : null; // synchron, bevor das Spiel weiterläuft
+  if (bossParts && data.boss) data.boss.parts = bossParts.meta;
+  const json = JSON.stringify(data);
   const scene = buildExportScene(L);
   const glb = toBase64(await new GLTFExporter().parseAsync(scene, { binary: true, maxTextureSize: 1024 }));
   // Gegner-Typen dieses Levels (mit Welt-Tönung) und der Boss als eigene Modelle
@@ -278,12 +347,7 @@ window.__lumiExport = async (w, i) => {
     }
     k++;
   }
-  if (L.boss && L.boss.mesh) {
-    const m = L.boss.mesh, keep = [m.position.clone(), m.rotation.clone(), m.scale.clone()];
-    m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
-    models.Boss = await modelGlb(m, 'Boss');
-    m.position.copy(keep[0]); m.rotation.copy(keep[1]); m.scale.copy(keep[2]);
-  }
+  if (bossParts) for (const [name, meshes] of bossParts.geo) models[name] = await meshesGlb(meshes, name);
   return { glb, json, models, meshes: scene.userData.parts, materials: scene.userData.materials };
 };
 

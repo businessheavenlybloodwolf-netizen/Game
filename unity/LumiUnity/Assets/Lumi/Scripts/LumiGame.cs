@@ -30,7 +30,8 @@ namespace Lumi
         readonly List<LumiPoundSpot> poundSpots = new List<LumiPoundSpot>();
         readonly List<LumiCheckpoint> checkpoints = new List<LumiCheckpoint>();
         readonly List<LumiHazard> hazards = new List<LumiHazard>();
-        LumiBoss boss;
+        LumiBossBase boss;
+        string bannerA, bannerB;
         Vector3 respawn; float respawnYaw, killY = -60f;
         Vector2 boundC; float boundR;
         string toast = ""; float toastT, bannerT;
@@ -211,6 +212,7 @@ namespace Lumi
             if (level) Destroy(level.gameObject);
             portals.Clear(); npcs.Clear(); enemies.Clear(); crates.Clear(); poundSpots.Clear(); checkpoints.Clear(); hazards.Clear(); boss = null;
             World = w; Index = i; LevelTime = 0f; SparksHere = 0; SparksTotal = 0;
+            bannerA = bannerB = null;
             level = new GameObject(U.LevelKey(w, i)).transform;
 
             var txt = Resources.Load<TextAsset>("Data/" + U.LevelKey(w, i));
@@ -461,8 +463,7 @@ namespace Lumi
             var bo = U.Obj(data, "boss");
             if (bo != null && !Save.bosses.Contains($"W{World}"))
             {
-                boss = Spawn<LumiBoss>("Boss", level, U.Vec(U.Get(bo, "center")));
-                boss.Setup(U.Str(bo, "type"), $"Levels/{key}_Boss", (float)U.Num(bo, "arenaR", 18), (int)U.Num(bo, "hp", 3));
+                boss = LumiBossBase.Create(level, bo, key, World);
             }
         }
 
@@ -585,7 +586,6 @@ namespace Lumi
             Vector3 c = p.Center;
             foreach (var e in enemies) if (e && e.Alive && Flat(e.transform.position, c) < 1.7f && Mathf.Abs(e.transform.position.y + 0.5f - c.y) < 1.6f) e.Defeat();
             foreach (var k in crates) if (k && !k.Broken && Vector3.Distance(k.transform.position + Vector3.up * 0.5f, c) < 1.7f) k.Smash();
-            if (boss && boss.Alive && Flat(boss.transform.position, c) < 3.5f) boss.TryHit();
         }
 
         public void OnPound(LumiPlayer p, Vector3 feet)
@@ -598,11 +598,23 @@ namespace Lumi
                 }
             foreach (var k in crates) if (k && !k.Broken && Vector3.Distance(k.transform.position, feet) < 1.9f) k.Smash();
             foreach (var e in enemies) if (e && e.Alive && Flat(e.transform.position, feet) < 2.3f && Mathf.Abs(e.transform.position.y - feet.y) < 1.2f) e.Defeat();
-            if (boss && boss.Alive && Flat(boss.transform.position, feet) < 4.5f) boss.TryHit();
             Sfx("land");
         }
 
         static float Flat(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
+        // ---------- für die Bosse ----------
+        public void Banner(string title, string sub) { bannerA = title; bannerB = sub; bannerT = 4f; }
+        public int AliveEnemies() { int n = 0; foreach (var e in enemies) if (e && e.Alive) n++; return n; }
+        public void SpawnEnemy(string type, Vector3 at, float range)
+        {
+            string model = null;
+            foreach (var cand in new[] { $"Levels/{U.LevelKey(World, Index)}_Enemy_{type}", $"Levels/W{World}_Reich_Enemy_{type}", $"Levels/W0_Reich_Enemy_{type}", $"Levels/W1_Reich_Enemy_{type}", $"Levels/W2_Reich_Enemy_{type}" })
+                if (Resources.Load<GameObject>(cand) != null) { model = cand; break; }
+            var e = Spawn<LumiEnemy>(type, level, at);
+            e.Setup(type, model, range, true, 2.2f, true);
+            enemies.Add(e);
+        }
 
         void Interact()
         {
@@ -650,7 +662,7 @@ namespace Lumi
             }
         }
 
-        public void BossDefeated(LumiBoss b)
+        public void BossDefeated(LumiBossBase b)
         {
             if (!Save.bosses.Contains($"W{World}")) Save.bosses.Add($"W{World}");
             Save.Store();
@@ -727,8 +739,8 @@ namespace Lumi
             if (bannerT > 0f)
             {
                 float a = Mathf.Clamp01(bannerT);
-                Label(Title, Screen.width / 2f, 140 * k, big, new Color(1, 1, 1, a), true);
-                Label(Index < 0 ? LumiText.T("ui.kingdom", "n", World + 1) : Index == 5 ? LumiText.T("ui.boss") : Index == 6 ? LumiText.T("ui.bonusLevel") : LumiText.T("ui.challenge"), Screen.width / 2f, 200 * k, mid, new Color(1f, 0.9f, 0.7f, a), true);
+                Label(bannerA ?? Title, Screen.width / 2f, 140 * k, big, new Color(1, 1, 1, a), true);
+                Label(bannerB ?? (Index < 0 ? LumiText.T("ui.kingdom", "n", World + 1) : Index == 5 ? LumiText.T("ui.boss") : Index == 6 ? LumiText.T("ui.bonusLevel") : LumiText.T("ui.challenge")), Screen.width / 2f, 200 * k, mid, new Color(1f, 0.9f, 0.7f, a), true);
             }
             if (toastT > 0f && toast.Length > 0)
             {

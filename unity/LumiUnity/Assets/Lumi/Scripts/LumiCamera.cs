@@ -10,6 +10,9 @@ namespace Lumi
         public Transform Target;
         public float Distance = 8f, Height = 1.6f;
         float yaw, pitch = 18f, curDist = 8f;
+        static float shakeT;
+        /// Kamerawackeln wie im Web-Spiel: Stärke a (Sekunden), Ausschlag nimmt ab
+        public static void Shake(float a) { shakeT = Mathf.Max(shakeT, a); }
         Vector3 focus;
 
         public static LumiCamera Create()
@@ -47,7 +50,14 @@ namespace Lumi
             float d = Distance;
             if (Physics.SphereCast(focus, 0.3f, dir, out var hit, Distance, ~(1 << 2), QueryTriggerInteraction.Ignore)) d = Mathf.Max(1.2f, hit.distance - 0.1f);
             curDist = d < curDist ? d : Mathf.Lerp(curDist, d, 1f - Mathf.Exp(-4f * Time.deltaTime));
-            transform.SetPositionAndRotation(focus + dir * curDist, rot);
+            Vector3 camPos = focus + dir * curDist;
+            if (shakeT > 0f)
+            {
+                shakeT -= Time.deltaTime;
+                float s = shakeT * 0.6f;
+                camPos += new Vector3(Random.value - 0.5f, Random.value - 0.5f, Random.value - 0.5f) * s;
+            }
+            transform.SetPositionAndRotation(camPos, rot);
         }
     }
 }

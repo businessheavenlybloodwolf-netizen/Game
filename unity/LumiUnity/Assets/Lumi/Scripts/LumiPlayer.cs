@@ -19,6 +19,9 @@ namespace Lumi
         public Collider Ground { get; private set; }
         public bool Spinning => spinTime > 0f;
         public bool Pounding => pounding;
+        public float PoundLand;      // kurz nach einer Stampf-Landung (Boss-Schwachstellen „pound“)
+        public bool OnIce;           // glatter Boden (Frost-Boss-Arena): Beschleunigung 9 statt 60 wie player.js
+        public void PushXZ(Vector3 d) { d.y = 0; if (cc && cc.enabled && d.sqrMagnitude > 1e-8f) cc.Move(d); }
         public Vector3 Feet => transform.position;
         public Vector3 Center => transform.position + Vector3.up * H * 0.5f;
 
@@ -99,6 +102,7 @@ namespace Lumi
         void Step(float dt)
         {
             if (invuln > 0f) invuln -= dt;
+            if (PoundLand > 0f) PoundLand -= dt;
             if (spinCd > 0f) spinCd -= dt;
             if (spinTime > 0f) spinTime -= dt;
             if (jumpBuffer > 0f) jumpBuffer -= dt;
@@ -127,7 +131,7 @@ namespace Lumi
                 want = (fwd * mv.y + right * mv.x) * RUN;
             }
             Vector3 hv = new Vector3(Velocity.x, 0, Velocity.z);
-            hv = Vector3.MoveTowards(hv, want, (Grounded ? ACC_G : ACC_A) * dt);
+            hv = Vector3.MoveTowards(hv, want, (Grounded ? (OnIce ? 9f : ACC_G) : ACC_A) * dt);
             Velocity.x = hv.x; Velocity.z = hv.z;
             if (want.sqrMagnitude > 0.01f)
             {
@@ -192,6 +196,7 @@ namespace Lumi
             pounding = false; poundWind = 0f;
             var bouncer = Ground ? Ground.GetComponentInParent<LumiBouncer>() : null;
             if (bouncer) { bouncer.Boing(); Bounce(bouncer.Strength * (wasPounding ? 1.25f : 1f)); return; }
+            if (wasPounding) PoundLand = 0.2f;
             if (wasPounding && LumiGame.Instance) LumiGame.Instance.OnPound(this, Feet);
         }
 
