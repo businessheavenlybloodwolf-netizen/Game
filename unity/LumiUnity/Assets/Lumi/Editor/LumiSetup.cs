@@ -278,6 +278,7 @@ namespace Lumi.EditorTools
             EnsureScene();
             string vf = Path.Combine(Application.dataPath, "..", "version.txt");
             if (File.Exists(vf)) PlayerSettings.bundleVersion = File.ReadAllText(vf).Trim();
+            SetIcon();
             string outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Build", "Windows"));
             Directory.CreateDirectory(outDir);
             var opts = new BuildPlayerOptions
@@ -291,6 +292,31 @@ namespace Lumi.EditorTools
             Log($"Version {PlayerSettings.bundleVersion}");
             Log($"Build: {report.summary.result}, {report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalErrors} Fehler -> {opts.locationPathName}");
             if (Application.isBatchMode && report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1);
+        }
+
+        // Spiel-Symbol (Lumi mit Flamme) für Lumi.exe, Taskleiste und Fenster – aus assets/icon-1024.png des Web-Spiels
+        static void SetIcon()
+        {
+            string src = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "..", "assets", "icon-1024.png"));
+            if (!File.Exists(src)) { Log("Symbol fehlt: " + src); return; }
+            string dst = Root + "/Icon/LumiIcon.png";
+            Directory.CreateDirectory(Root + "/Icon");
+            if (!File.Exists(dst) || new FileInfo(dst).Length != new FileInfo(src).Length) { File.Copy(src, dst, true); AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceUpdate); }
+            var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+            if (ti != null && (ti.textureType != TextureImporterType.Default || ti.mipmapEnabled || ti.textureCompression != TextureImporterCompression.Uncompressed || !ti.alphaIsTransparency))
+            {
+                ti.textureType = TextureImporterType.Default; ti.mipmapEnabled = false; ti.alphaIsTransparency = true;
+                ti.textureCompression = TextureImporterCompression.Uncompressed; ti.maxTextureSize = 1024;
+                ti.SaveAndReimport();
+            }
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
+            if (!tex) return;
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { tex }, IconKind.Any); // Standard-Symbol
+            var sizes = PlayerSettings.GetIconSizes(UnityEditor.Build.NamedBuildTarget.Standalone, IconKind.Application);
+            var arr = new Texture2D[sizes.Length]; for (int i = 0; i < arr.Length; i++) arr[i] = tex;
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Standalone, arr, IconKind.Application);
+            AssetDatabase.SaveAssets();
+            Log($"Symbol gesetzt ({sizes.Length} Größen)");
         }
 
         // Batch: Grafik + Import + Build in einem Aufruf (-quit)

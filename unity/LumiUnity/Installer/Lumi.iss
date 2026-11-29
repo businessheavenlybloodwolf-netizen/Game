@@ -1,4 +1,4 @@
-; Windows-Installer für LUMI (Unity-Fassung) – Inno Setup 6.
+﻿; Windows-Installer für LUMI (Unity-Fassung) – Inno Setup 6.
 ; Gebaut von Release-LumiUnity.ps1:  ISCC.exe /DAppVersion=1.0.0 Lumi.iss
 ; Ausgabe: Installer\Output\LUMI-Setup-<v>.exe (+ LUMI-Setup-<v>-1.bin … bei mehr als 2 GB; GitHub erlaubt max. 2 GB je Datei)
 ; Das Spiel aktualisiert sich selbst (LumiUpdater): lädt diese Dateien und startet den Installer mit /SILENT.
@@ -60,7 +60,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Type: filesandordirs; Name: "{app}\Lumi_Data"
 
 [Files]
-Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*_BurstDebugInformation_DoNotShip\*,*_BackUpThisFolder_ButDontShipItWithYourGame\*"
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "Lumi_BurstDebugInformation_DoNotShip,Lumi_BackUpThisFolder_ButDontShipItWithYourGame"
 
 [Icons]
 Name: "{group}\LUMI"; Filename: "{app}\Lumi.exe"
