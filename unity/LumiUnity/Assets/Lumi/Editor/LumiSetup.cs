@@ -219,6 +219,15 @@ namespace Lumi.EditorTools
                     foreach (var f in Directory.GetFiles(langDir, "*.json")) if (Copy(f, $"{res}/Lang/{Path.GetFileName(f)}")) n++;
                 }
                 else Debug.LogWarning("[Lumi] Texte fehlen: " + langDir + " – im Repo 'node tools/export-i18n.mjs' ausführen.");
+                // Ton (tools/export-unreal.cjs --only-audio): Effekte → Resources/Audio, Musik → Resources/Music
+                string audioDir = Path.Combine(RepoRoot, "unreal", "LumiUE", "Content", "Lumi", "Audio");
+                foreach (var (sub, dst) in new[] { ("Sfx", "Audio"), ("Music", "Music") })
+                {
+                    string src = Path.Combine(audioDir, sub);
+                    if (!Directory.Exists(src)) { Debug.LogWarning("[Lumi] Ton fehlt: " + src + " – im Repo 'node tools/export-unreal.cjs --only-audio' ausführen."); continue; }
+                    Directory.CreateDirectory($"{res}/{dst}");
+                    foreach (var f in Directory.GetFiles(src, "*.wav")) if (Copy(f, $"{res}/{dst}/{Path.GetFileName(f)}")) n++;
+                }
                 if (Directory.Exists(DataDir))
                     foreach (var f in Directory.GetFiles(DataDir, "W*.json"))
                     {

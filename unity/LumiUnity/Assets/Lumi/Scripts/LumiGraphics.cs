@@ -51,14 +51,14 @@ namespace Lumi
         {
             switch (m)
             {
-                case Upscaler.Auto: return "Automatisch";
+                case Upscaler.Auto: return LumiText.T("u.upAuto");
                 case Upscaler.DLAA: return "DLAA";
-                case Upscaler.DLSSQuality: return "DLSS Qualität";
-                case Upscaler.DLSSBalanced: return "DLSS Ausgewogen";
-                case Upscaler.DLSSPerformance: return "DLSS Leistung";
+                case Upscaler.DLSSQuality: return LumiText.T("u.upQuality");
+                case Upscaler.DLSSBalanced: return LumiText.T("u.upBalanced");
+                case Upscaler.DLSSPerformance: return LumiText.T("u.upPerf");
                 case Upscaler.FSR: return "FSR 2";
                 case Upscaler.STP: return "STP";
-                default: return "Nativ (TAA)";
+                default: return LumiText.T("u.upNative");
             }
         }
 
@@ -226,7 +226,7 @@ namespace Lumi
             bool wantsNvidia = Mode != Upscaler.FSR && Mode != Upscaler.STP && Mode != Upscaler.Native;
             string tech = Mode == Upscaler.Native ? "TAA" : wantsNvidia && DlssAvailable ? (percent >= 99.9f ? "DLAA" : "DLSS") : Mode == Upscaler.STP ? "STP" : percent >= 99.9f ? "TAA" : "FSR 2";
             string s = $"Upscaling: {Name(Mode)} -> {tech} ({inH}p -> {outH}p)";
-            s += "   ·   Raytracing: " + (!RayTracingAvailable ? "nicht verfügbar" : RayTracing ? "an" : "aus");
+            s += "   ·   " + LumiText.T("u.raytracing") + ": " + (!RayTracingAvailable ? LumiText.T("u.notAvail") : RayTracing ? LumiText.T("ui.on") : LumiText.T("ui.off"));
             s += "   ·   Frame Generation: in Unity nicht verfügbar";
             if (wantsNvidia && !DlssAvailable && Mode != Upscaler.Native) s += "   ·   (kein DLSS auf dieser Karte -> FSR 2)";
             return s;

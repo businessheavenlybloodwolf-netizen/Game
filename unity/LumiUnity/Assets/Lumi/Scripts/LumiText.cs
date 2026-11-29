@@ -68,7 +68,7 @@ namespace Lumi
         }
 
         /// Roher Wert (Text, Liste, Objekt) – mit Rückfall auf Deutsch
-        public static object Get(string key) => Walk(Dict(Lang), key) ?? Walk(Dict("de"), key);
+        public static object Get(string key) => Walk(Dict(Lang), key) ?? LumiTextExtra.Get(key, Lang) ?? Walk(Dict("de"), key);
 
         /// Text mit Platzhaltern: T("ui.needTravel", "boss", "Moderich", "n", 10, "name", "Blütenwiesen")
         public static string T(string key, params object[] kv)

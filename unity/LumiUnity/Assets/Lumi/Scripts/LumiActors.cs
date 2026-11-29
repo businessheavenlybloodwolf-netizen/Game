@@ -124,7 +124,7 @@ namespace Lumi
             swirl = s.transform;
         }
 
-        public string Label => Locked ? Title + "  (verschlossen)" : Title;
+        public string Label => Locked ? Title + "  (" + LumiText.T("u.lockedTag") + ")" : Title;
         public Vector3 LabelPos => transform.position + Vector3.up * ((Pipe ? Top : 0f) + 3f);
 
         void Update() { if (Pipe && swirl) swirl.Rotate(0, 86f * Time.deltaTime, 0, Space.Self); }
@@ -473,7 +473,7 @@ namespace Lumi
             var c = gameObject.AddComponent<CapsuleCollider>(); c.center = new Vector3(0, 0.75f, 0); c.height = 1.5f; c.radius = 0.4f;
         }
 
-        public string Label => Kind == "quest" ? "!" : Kind == "shop" ? "Laden" : "?";
+        public string Label => Kind == "quest" ? "!" : Kind == "shop" ? LumiText.T("u.shop") : "?";
         public Vector3 LabelPos => transform.position + Vector3.up * 2.3f;
 
         void Update() { if (vis) vis.localPosition = new Vector3(0, (model ? 0f : 0.75f) + Mathf.Abs(Mathf.Sin(T * 3f)) * 0.08f, 0); }
@@ -498,7 +498,7 @@ namespace Lumi
             if (!Alive || hitCd > 0f) return false;
             Hp--; hitCd = 1.2f;
             LumiGame.Sfx("bosshit");
-            G.Toast($"Treffer! {MaxHp - Hp} / {MaxHp}", 1.5f);
+            G.Toast(LumiText.T("u.hit", "n", MaxHp - Hp, "m", MaxHp), 1.5f);
             if (Hp <= 0) { Alive = false; dying = 2.5f; }
             return true;
         }

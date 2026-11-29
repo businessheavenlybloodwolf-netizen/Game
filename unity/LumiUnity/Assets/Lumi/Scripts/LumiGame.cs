@@ -61,6 +61,7 @@ namespace Lumi
             Save = LumiSave.Load();
             LumiText.SetLang(LumiSettings.Current.lang);
             gameObject.AddComponent<LumiMenu>();
+            gameObject.AddComponent<LumiAudio>();
             // vorhandene Kameras/Lichter der (leeren) Szene stören nicht – wir bauen eigene
             foreach (var c in FindObjectsOfType<Camera>()) c.gameObject.SetActive(false);
             var lc = LumiCamera.Create();
@@ -90,6 +91,7 @@ namespace Lumi
             ScreenCapture.CaptureScreenshot(png);
             Debug.Log("[Lumi-Diag] " + LumiGraphics.Describe());
             Debug.Log("[Lumi-Diag] " + LumiGraphics.DiagStack(cam));
+            Debug.Log("[Lumi-Diag] Ton: " + LumiAudio.Instance.Describe());
             foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (l.type == LightType.Directional) Debug.Log($"[Lumi-Diag] Sonne: richtung={l.transform.forward} intensität={l.intensity} einheit={l.lightUnit} farbe={l.color}");
             if (cam) Debug.Log($"[Lumi-Diag] Kamera: pos={cam.transform.position} rot={cam.transform.eulerAngles}");
@@ -134,7 +136,32 @@ namespace Lumi
                 ScreenCapture.CaptureScreenshot(png.Replace(".png", "-" + menus[m] + ".png"));
                 yield return new WaitForSecondsRealtime(0.5f);
             }
+            // Sprache: Grafik-Menü und Spielanzeige auf Englisch
+            LumiText.SetLang("en");
+            LumiMenu.Instance.DiagShow(1);
+            yield return new WaitForSecondsRealtime(0.5f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-menue-grafik-en.png"));
+            yield return new WaitForSecondsRealtime(0.5f);
             LumiMenu.Instance.DiagShow(-1);
+            yield return new WaitForSecondsRealtime(0.5f);
+            ScreenCapture.CaptureScreenshot(png.Replace(".png", "-hud-en.png"));
+            yield return new WaitForSecondsRealtime(0.5f);
+            LumiText.SetLang(LumiSettings.Current.lang);
+            // Röhre „challenge1“ (in den Blütenwiesen früher von einem Baum versperrt): Lumi 6 m davor, Blick auf die Röhre
+            foreach (var p in portals)
+            {
+                if (p.TargetType != "challenge" || p.TargetIndex != 1) continue;
+                Vector3 pos = p.transform.position, away = new Vector3(pos.x, 0, pos.z).normalized;
+                if (away.sqrMagnitude < 0.01f) away = Vector3.forward;
+                Vector3 stand = pos + away * 6f + Vector3.up * 0.5f;
+                float yaw = Mathf.Atan2(-away.x, -away.z) * Mathf.Rad2Deg;
+                Player.ResetAt(stand, yaw);
+                yield return new WaitForSecondsRealtime(2f);
+                ScreenCapture.CaptureScreenshot(png.Replace(".png", "-roehre.png"));
+                Debug.Log($"[Lumi-Diag] Röhre challenge1 bei {pos}, Lumi bei {Player.transform.position}");
+                yield return new WaitForSecondsRealtime(0.5f);
+                break;
+            }
             Application.Quit();
         }
 
@@ -195,6 +222,7 @@ namespace Lumi
             }
             Kind = U.Str(data, "kind", "kingdom");
             Title = U.Str(data, "name", U.LevelKey(w, i));
+            LumiAudio.Music(i == 6 ? "bonus" : i == 5 ? (w == 7 ? "finalboss" : "boss") : U.Str(data, "music", "meadow"));
             BuildEnvironment();
             BuildScenery();
             BuildObjects();
@@ -327,7 +355,7 @@ namespace Lumi
             {
                 var o = U.Obj(v); string kind = U.Str(o, "kind");
                 int q = U.Get(o, "quest") == null ? -1 : (int)U.Num(o, "quest");
-                string text = kind == "shop" ? "Laden – kommt in Phase 2" : kind == "lost" ? "Fundbüro" : "…";
+                string text = kind == "shop" ? LumiText.T("u.shopSoon") : kind == "lost" ? LumiText.T("npc.lostName") : "…";
                 if (quests.TryGetValue(q, out var qo)) text = $"{U.Str(qo, "name")}: {QuestText(U.Str(qo, "type"))}";
                 var n = Spawn<LumiNpc>("Figur", level, U.XYZ(o));
                 n.Setup(kind, q, text, $"Levels/{key}_Npc_{ni++}");
@@ -512,14 +540,14 @@ namespace Lumi
                     if (!Save.moons.Contains(MoonKey(pk.Id))) Save.moons.Add(MoonKey(pk.Id));
                     Save.Store();
                     ShipReadyHint(before);
-                    Toast($"Mondstein! Mondsteine: {MoonsWorld}");
+                    Toast($"{LumiText.T("ui.moonstone")}  {MoonsWorld} {LumiText.T("ui.moonstones")}");
                     Sfx("moon");
-                    foreach (var p in portals) if (p.TargetType == "boss" && p.Locked && MoonsWorld >= BossReq) { p.Locked = false; p.Refresh(); Toast("Das Boss-Tor hat sich geöffnet!", 3f); }
+                    foreach (var p in portals) if (p.TargetType == "boss" && p.Locked && MoonsWorld >= BossReq) { p.Locked = false; p.Refresh(); Toast(LumiText.T("ui.gateOpen"), 3f); }
                     break;
                 case PickupType.Key:
                     if (!Save.keys.Contains(World)) Save.keys.Add(World);
                     Save.Store();
-                    Toast("Schlüssel gefunden – der Geheime Pfad im Reich ist offen!", 3.5f);
+                    Toast(LumiText.T("ui.keyFound"), 3.5f);
                     Sfx("key");
                     break;
                 case PickupType.Goal:
@@ -527,7 +555,7 @@ namespace Lumi
                     if (!Save.moons.Contains(MoonKey("goal"))) Save.moons.Add(MoonKey("goal"));
                     Save.Store();
                     ShipReadyHint(before2);
-                    Toast($"{Title} geschafft! Mondsteine: {MoonsWorld}", 4f);
+                    Toast(LumiText.T("ui.cleared", "name", Title) + $"  ·  {MoonsWorld} {LumiText.T("ui.moonstones")}", 4f);
                     Sfx("goal");
                     Busy = true;
                     Invoke(nameof(BackToKingdom), 2.5f);
@@ -586,7 +614,7 @@ namespace Lumi
                 if (Flat(p.transform.position, f) > p.Radius || Mathf.Abs(p.transform.position.y - f.y) > 4f) continue;
                 if (p.Locked)
                 {
-                    Toast(p.TargetType == "boss" ? $"Du brauchst {BossReq} Mondsteine (du hast {MoonsWorld})." : "Verschlossen – finde zuerst den Schlüssel in den Herausforderungen.", 3f);
+                    Toast(p.TargetType == "boss" ? LumiText.T("u.needMoons", "n", BossReq, "m", MoonsWorld) : LumiText.T("ui.needKey"), 3f);
                     Sfx("hurt");
                     return;
                 }
@@ -640,20 +668,15 @@ namespace Lumi
 
         public void PlayerDied()
         {
-            Toast("Lumi ruht sich kurz aus …", 2f);
+            Toast(LumiText.T("u.rest"), 2f);
             Player.Health = Player.MaxHealth;
             Player.ResetAt(respawn, respawnYaw);
         }
 
         public void Toast(string text, float seconds = 2.5f) { toast = text; toastT = seconds; Debug.Log("[Lumi] " + text); }
 
-        // Töne: Resources/Audio/<name> (Phase 2: Export der Web-Audio-Synthese). Fehlen sie, bleibt es still.
-        static readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
-        public static void Sfx(string name)
-        {
-            if (!clips.TryGetValue(name, out var c)) { c = Resources.Load<AudioClip>("Audio/" + name); clips[name] = c; }
-            if (c && LumiCamera.Main) AudioSource.PlayClipAtPoint(c, LumiCamera.Main.transform.position, LumiSettings.Current.sfx);
-        }
+        // Töne: siehe LumiAudio (Effekte/Musik aus dem Web-Spiel)
+        public static void Sfx(string name) => LumiAudio.Play(name);
 
         void Quit()
         {
@@ -697,15 +720,15 @@ namespace Lumi
                     Label(text, sp.x, Screen.height - sp.y, sp.z < 25f ? mid : small, col, true);
                 }
 
-            Label($"Herzen  {Player.Health} / {Player.MaxHealth}", 40 * k, 30 * k, big, new Color(1f, 0.4f, 0.5f));
-            Label($"Funken  {SparksHere} / {SparksTotal}", 40 * k, 85 * k, mid, new Color(1f, 0.85f, 0.3f));
-            Label($"Mondsteine  {MoonsWorld}   (Boss-Tor ab {BossReq})", 40 * k, 125 * k, mid, new Color(0.7f, 0.8f, 1f));
+            Label($"{LumiText.T("u.hearts")}  {Player.Health} / {Player.MaxHealth}", 40 * k, 30 * k, big, new Color(1f, 0.4f, 0.5f));
+            Label($"{LumiText.T("ui.sparks")}  {SparksHere} / {SparksTotal}", 40 * k, 85 * k, mid, new Color(1f, 0.85f, 0.3f));
+            Label($"{LumiText.T("ui.moonstones")}  {MoonsWorld}   ({LumiText.T("u.bossGateAt", "n", BossReq)})", 40 * k, 125 * k, mid, new Color(0.7f, 0.8f, 1f));
 
             if (bannerT > 0f)
             {
                 float a = Mathf.Clamp01(bannerT);
                 Label(Title, Screen.width / 2f, 140 * k, big, new Color(1, 1, 1, a), true);
-                Label(Index < 0 ? "Reich" : Index == 5 ? "Boss" : Index == 6 ? "Bonus" : "Herausforderung", Screen.width / 2f, 200 * k, mid, new Color(1f, 0.9f, 0.7f, a), true);
+                Label(Index < 0 ? LumiText.T("ui.kingdom", "n", World + 1) : Index == 5 ? LumiText.T("ui.boss") : Index == 6 ? LumiText.T("ui.bonusLevel") : LumiText.T("ui.challenge"), Screen.width / 2f, 200 * k, mid, new Color(1f, 0.9f, 0.7f, a), true);
             }
             if (toastT > 0f && toast.Length > 0)
             {

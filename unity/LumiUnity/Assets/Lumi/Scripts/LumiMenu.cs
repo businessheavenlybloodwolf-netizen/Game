@@ -24,7 +24,8 @@ namespace Lumi
 
         Page page = Page.None;
         int sel, tab;
-        static readonly string[] Tabs = { "Grafik", "Audio", "Steuerung", "Spiel" };
+        static readonly string[] TabKeys = { "ui.graphics", "u.audio", "ui.controls", "u.game" };
+        static int TabCount => TabKeys.Length;
         bool slotsNew, confirmFromTitle, settingsFromTitle; int slotSel = 1;
         string confirmText; Action confirmYes, confirmNo;
         List<Item> items = new List<Item>();
@@ -49,7 +50,7 @@ namespace Lumi
         }
 
         void OpenPause() { G.SetPaused(true); settingsFromTitle = false; Show(Page.Pause); }
-        public void ShowTitle() { G.SetPaused(true); settingsFromTitle = false; confirmFromTitle = false; Show(Page.Title); }
+        public void ShowTitle() { G.SetPaused(true); settingsFromTitle = false; confirmFromTitle = false; Show(Page.Title); LumiAudio.Music("title"); }
         public void ShowTravel() { G.SetPaused(true); Show(Page.Travel, G.World); }
         void Confirm(string text, Action yes, Action no, bool fromTitle)
         {
@@ -82,9 +83,9 @@ namespace Lumi
             switch (page)
             {
                 case Page.Pause:
-                    items.Add(new Item { Label = "Weiterspielen", Activate = Close });
-                    items.Add(new Item { Label = "Einstellungen", Activate = () => { tab = 0; Show(Page.Settings); } });
-                    items.Add(new Item { Label = "Steuerung", Activate = () => Show(Page.Controls) });
+                    items.Add(new Item { Label = T("ui.resume"), Activate = Close });
+                    items.Add(new Item { Label = T("u.settings"), Activate = () => { tab = 0; Show(Page.Settings); } });
+                    items.Add(new Item { Label = T("ui.controls"), Activate = () => Show(Page.Controls) });
                     if (G && G.Index >= 0) items.Add(new Item { Label = LumiText.T("ui.backToKingdom"), Activate = () => { Close(); G.Travel("kingdom", 0); } });
                     items.Add(new Item { Label = LumiText.T("ui.mainMenu"), Activate = () => G.ToTitle() });
                     items.Add(new Item { Label = LumiText.T("ui.quit"), Activate = () => G.QuitGame() });
@@ -94,7 +95,7 @@ namespace Lumi
                         items.Add(new Item { Label = $"{LumiText.T("ui.continue")} · {LumiText.T("ui.slot", "n", LumiSave.Slot)}", Activate = () => G.EnterKingdom(G.Save.lastWorld) });
                     items.Add(new Item { Label = LumiText.T("ui.newGame"), Activate = () => { slotsNew = true; Show(Page.Slots, LumiSave.Slot - 1); } });
                     items.Add(new Item { Label = LumiText.T("ui.slots"), Activate = () => { slotsNew = false; Show(Page.Slots, LumiSave.Slot - 1); } });
-                    items.Add(new Item { Label = "Einstellungen", Activate = () => { tab = 0; settingsFromTitle = true; Show(Page.Settings); } });
+                    items.Add(new Item { Label = T("u.settings"), Activate = () => { tab = 0; settingsFromTitle = true; Show(Page.Settings); } });
                     items.Add(new Item { Label = LumiText.T("ui.quit"), Activate = () => G.QuitGame() });
                     break;
                 case Page.Slots:
@@ -106,7 +107,7 @@ namespace Lumi
                         items.Add(new Item
                         {
                             Label = (slot == LumiSave.Slot ? "> " : "") + LumiText.T("ui.slot", "n", slot),
-                            Value = () => used ? $"{sv.MoonCountAll()} Mondsplitter  ·  {sv.BossCount} / 7 Splitter" : LumiText.T("ui.slotEmpty"),
+                            Value = () => used ? $"{sv.MoonCountAll()} {T("ui.moonstones")}  ·  {T("ui.shardCount", "n", sv.BossCount)}" : LumiText.T("ui.slotEmpty"),
                             Activate = () =>
                             {
                                 if (slotsNew)
@@ -159,8 +160,8 @@ namespace Lumi
                     items.Add(new Item { Label = LumiText.T("ui.back"), Activate = () => Show(Page.Slots, slotSel - 1) });
                     break;
                 case Page.Confirm:
-                    items.Add(new Item { Label = "Ja", Activate = () => confirmYes?.Invoke() });
-                    items.Add(new Item { Label = "Nein", Activate = () => confirmNo?.Invoke() });
+                    items.Add(new Item { Label = T("u.yes"), Activate = () => confirmYes?.Invoke() });
+                    items.Add(new Item { Label = T("u.no"), Activate = () => confirmNo?.Invoke() });
                     break;
                 case Page.Travel:
                     for (int w = 0; w < 8; w++)
@@ -170,7 +171,7 @@ namespace Lumi
                         items.Add(new Item
                         {
                             Label = $"{w + 1} · " + (open ? LumiText.WorldName(w) : "???"),
-                            Value = () => $"{G.Save.MoonCount(ww)} Mondsplitter" + (G.Save.bosses.Contains($"W{ww}") ? "  ·  Splitter" : ""),
+                            Value = () => $"{G.Save.MoonCount(ww)} {T("ui.moonstones")}" + (G.Save.bosses.Contains($"W{ww}") ? "  ·  " + T("ui.boss") + " ✓" : ""),
                             Dim = !open,
                             Info = here ? LumiText.T("ui.here") : open ? null
                                  : LumiText.T("ui.needTravel", "boss", LumiText.BossName(w - 1), "n", LumiSave.TravelReq[w - 1], "name", LumiText.WorldName(w - 1)),
@@ -180,7 +181,7 @@ namespace Lumi
                     items.Add(new Item { Label = LumiText.T("ui.back"), Activate = Close });
                     break;
                 case Page.Controls:
-                    items.Add(new Item { Label = "Zurück", Activate = () => Show(Page.Pause, 2) });
+                    items.Add(new Item { Label = T("ui.back"), Activate = () => Show(Page.Pause, 2) });
                     break;
                 case Page.Settings:
                     if (tab == 0) BuildGraphics();
@@ -194,24 +195,25 @@ namespace Lumi
 
         static int Wrap(int v, int n) => ((v % n) + n) % n;
         static string Pct(float v) => Mathf.RoundToInt(v * 100f) + " %";
-        static string OnOff(bool b) => b ? "An" : "Aus";
+        static string OnOff(bool b) => b ? T("ui.on") : T("ui.off");
+        static string T(string key, params object[] kv) => LumiText.T(key, kv);
 
         void BuildGraphics()
         {
             int nUp = (int)Upscaler.Count;
-            items.Add(new Item { Label = "Hochskalierung", Value = () => LumiGraphics.Name((Upscaler)S.upscaler), Change = d => { S.upscaler = Wrap(S.upscaler + d, nUp); Changed(); } });
+            items.Add(new Item { Label = T("ui.upscale"), Value = () => LumiGraphics.Name((Upscaler)S.upscaler), Change = d => { S.upscaler = Wrap(S.upscaler + d, nUp); Changed(); } });
             items.Add(new Item
             {
-                Label = "Raytracing", Enabled = LumiGraphics.RayTracingAvailable,
-                Value = () => LumiGraphics.RayTracingAvailable ? OnOff(S.rayTracing) : "nicht verfügbar",
+                Label = T("u.raytracing"), Enabled = LumiGraphics.RayTracingAvailable,
+                Value = () => LumiGraphics.RayTracingAvailable ? OnOff(S.rayTracing) : T("u.notAvail"),
                 Change = d => { S.rayTracing = !S.rayTracing; Changed(); }
             });
-            items.Add(new Item { Label = "Grafikqualität", Value = () => LumiSettings.QualityNames[S.quality], Change = d => { S.quality = Wrap(S.quality + d, 4); Changed(); } });
-            items.Add(new Item { Label = "Anzeigemodus", Value = () => LumiSettings.DisplayNames[S.displayMode], Change = d => { S.displayMode = Wrap(S.displayMode + d, 3); Changed(true); } });
+            items.Add(new Item { Label = T("u.quality"), Value = () => T("u.q" + S.quality), Change = d => { S.quality = Wrap(S.quality + d, 4); Changed(); } });
+            items.Add(new Item { Label = T("u.display"), Value = () => T("u.d" + S.displayMode), Change = d => { S.displayMode = Wrap(S.displayMode + d, 3); Changed(true); } });
             items.Add(new Item
             {
-                Label = "Auflösung",
-                Value = () => S.resW > 0 ? $"{S.resW} × {S.resH}" : $"Bildschirm ({Screen.currentResolution.width} × {Screen.currentResolution.height})",
+                Label = T("u.resolution"),
+                Value = () => S.resW > 0 ? $"{S.resW} × {S.resH}" : $"{T("u.screen")} ({Screen.currentResolution.width} × {Screen.currentResolution.height})",
                 Change = d =>
                 {
                     var list = Resolutions();
@@ -221,15 +223,15 @@ namespace Lumi
                     Changed(true);
                 }
             });
-            items.Add(new Item { Label = "V-Sync", Value = () => OnOff(S.vsync), Change = d => { S.vsync = !S.vsync; Changed(); } });
+            items.Add(new Item { Label = T("u.vsync"), Value = () => OnOff(S.vsync), Change = d => { S.vsync = !S.vsync; Changed(); } });
             items.Add(new Item
             {
-                Label = "Bildrate begrenzen", Value = () => S.fpsLimit > 0 ? S.fpsLimit + " FPS" : "unbegrenzt",
+                Label = T("u.fpsLimit"), Value = () => S.fpsLimit > 0 ? S.fpsLimit + " FPS" : T("u.unlimited"),
                 Change = d => { int i = Array.IndexOf(LumiSettings.FpsLimits, S.fpsLimit); S.fpsLimit = LumiSettings.FpsLimits[Wrap((i < 0 ? 0 : i) + d, LumiSettings.FpsLimits.Length)]; Changed(); }
             });
-            items.Add(new Item { Label = "Sichtfeld", Value = () => S.fov + "°", Change = d => { S.fov = Mathf.Clamp(S.fov + d * 5, 50, 100); Changed(); } });
-            items.Add(new Item { Label = "Helligkeit", Value = () => (S.brightness >= 0 ? "+" : "") + S.brightness.ToString("0.0"), Change = d => { S.brightness = Mathf.Clamp(Mathf.Round((S.brightness + d * 0.25f) * 4f) / 4f, -2f, 2f); Changed(); } });
-            items.Add(new Item { Label = "FPS anzeigen", Value = () => OnOff(S.showFps), Change = d => { S.showFps = !S.showFps; Changed(); } });
+            items.Add(new Item { Label = T("u.fov"), Value = () => S.fov + "°", Change = d => { S.fov = Mathf.Clamp(S.fov + d * 5, 50, 100); Changed(); } });
+            items.Add(new Item { Label = T("u.brightness"), Value = () => (S.brightness >= 0 ? "+" : "") + S.brightness.ToString("0.0"), Change = d => { S.brightness = Mathf.Clamp(Mathf.Round((S.brightness + d * 0.25f) * 4f) / 4f, -2f, 2f); Changed(); } });
+            items.Add(new Item { Label = T("ui.fpsShow"), Value = () => OnOff(S.showFps), Change = d => { S.showFps = !S.showFps; Changed(); } });
         }
 
         void BuildGame()
@@ -237,7 +239,7 @@ namespace Lumi
             items.Add(new Item
             {
                 Label = LumiText.T("ui.language"),
-                Value = () => S.lang == "" ? "Automatisch (" + LangName(LumiText.Lang) + ")" : LangName(S.lang),
+                Value = () => S.lang == "" ? T("u.auto") + " (" + LangName(LumiText.Lang) + ")" : LangName(S.lang),
                 Change = d =>
                 {
                     var l = LumiText.Languages;
@@ -264,16 +266,16 @@ namespace Lumi
 
         void BuildAudio()
         {
-            items.Add(new Item { Label = "Gesamtlautstärke", Value = () => Pct(S.master), Change = d => { S.master = Mathf.Clamp01(Mathf.Round((S.master + d * 0.05f) * 20f) / 20f); Changed(); } });
-            items.Add(new Item { Label = "Musik", Value = () => Pct(S.music), Change = d => { S.music = Mathf.Clamp01(Mathf.Round((S.music + d * 0.05f) * 20f) / 20f); Changed(); } });
-            items.Add(new Item { Label = "Effekte", Value = () => Pct(S.sfx), Change = d => { S.sfx = Mathf.Clamp01(Mathf.Round((S.sfx + d * 0.05f) * 20f) / 20f); Changed(); LumiGame.Sfx("spark"); } });
+            items.Add(new Item { Label = T("u.master"), Value = () => Pct(S.master), Change = d => { S.master = Mathf.Clamp01(Mathf.Round((S.master + d * 0.05f) * 20f) / 20f); Changed(); } });
+            items.Add(new Item { Label = T("u.music"), Value = () => Pct(S.music), Change = d => { S.music = Mathf.Clamp01(Mathf.Round((S.music + d * 0.05f) * 20f) / 20f); Changed(); } });
+            items.Add(new Item { Label = T("u.effects"), Value = () => Pct(S.sfx), Change = d => { S.sfx = Mathf.Clamp01(Mathf.Round((S.sfx + d * 0.05f) * 20f) / 20f); Changed(); LumiGame.Sfx("spark"); } });
         }
 
         void BuildControls()
         {
-            items.Add(new Item { Label = "Maus-Empfindlichkeit", Value = () => S.mouseSens.ToString("0.0"), Change = d => { S.mouseSens = Mathf.Clamp(Mathf.Round((S.mouseSens + d * 0.1f) * 10f) / 10f, 0.2f, 3f); Changed(); } });
-            items.Add(new Item { Label = "Controller-Empfindlichkeit", Value = () => S.padSens.ToString("0.0"), Change = d => { S.padSens = Mathf.Clamp(Mathf.Round((S.padSens + d * 0.1f) * 10f) / 10f, 0.2f, 3f); Changed(); } });
-            items.Add(new Item { Label = "Kamera Y umkehren", Value = () => OnOff(S.invertY), Change = d => { S.invertY = !S.invertY; Changed(); } });
+            items.Add(new Item { Label = T("u.mouseSens"), Value = () => S.mouseSens.ToString("0.0"), Change = d => { S.mouseSens = Mathf.Clamp(Mathf.Round((S.mouseSens + d * 0.1f) * 10f) / 10f, 0.2f, 3f); Changed(); } });
+            items.Add(new Item { Label = T("u.padSens"), Value = () => S.padSens.ToString("0.0"), Change = d => { S.padSens = Mathf.Clamp(Mathf.Round((S.padSens + d * 0.1f) * 10f) / 10f, 0.2f, 3f); Changed(); } });
+            items.Add(new Item { Label = T("u.invertY"), Value = () => OnOff(S.invertY), Change = d => { S.invertY = !S.invertY; Changed(); } });
         }
 
         List<Vector2Int> Resolutions()
@@ -304,7 +306,7 @@ namespace Lumi
                 int t = 0;
                 if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.JoystickButton4)) t = -1;
                 if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.JoystickButton5)) t = 1;
-                if (t != 0) { tab = Wrap(tab + t, Tabs.Length); Show(Page.Settings); return; }
+                if (t != 0) { tab = Wrap(tab + t, TabCount); Show(Page.Settings); return; }
             }
 
             var nav = LumiInput.Nav;
@@ -312,12 +314,13 @@ namespace Lumi
             {
                 int n = items.Count, s = sel;
                 do { s = Wrap(s - nav.y, n); } while (!items[s].Enabled && s != sel);
+                if (s != sel) LumiAudio.Play("select");
                 sel = s;
             }
             if (items.Count == 0) return;
             var it = items[sel];
-            if (nav.x != 0 && it.Change != null && it.Enabled) it.Change(nav.x);
-            if (LumiInput.ConfirmDown && it.Enabled) { if (it.Activate != null) it.Activate(); else it.Change?.Invoke(1); }
+            if (nav.x != 0 && it.Change != null && it.Enabled) { it.Change(nav.x); LumiAudio.Play("select"); }
+            if (LumiInput.ConfirmDown && it.Enabled) { LumiAudio.Play("confirm"); if (it.Activate != null) it.Activate(); else it.Change?.Invoke(1); }
         }
 
         void Back()
@@ -381,11 +384,11 @@ namespace Lumi
             }
             else
             {
-                string head = page == Page.Pause ? LumiText.T("ui.pause") : page == Page.Settings ? "Einstellungen" : page == Page.Controls ? LumiText.T("ui.controls")
+                string head = page == Page.Pause ? LumiText.T("ui.pause") : page == Page.Settings ? T("u.settings") : page == Page.Controls ? LumiText.T("ui.controls")
                     : page == Page.Slots ? (slotsNew ? LumiText.T("ui.chooseSlot") : LumiText.T("ui.slots")) : page == Page.SlotActions ? LumiText.T("ui.slot", "n", slotSel)
                     : page == Page.Travel ? LumiText.T("ui.travel") : "";
                 Text(new Rect(x, y, w, 70 * k), head, title, new Color(1f, 0.92f, 0.75f)); y += 90 * k;
-                if (page == Page.Travel) { Text(new Rect(x, y - 24 * k, w, 36 * k), $"{G.Save.MoonCountAll()} Mondsplitter", hint, new Color(1f, 0.9f, 0.6f)); y += 24 * k; }
+                if (page == Page.Travel) { Text(new Rect(x, y - 24 * k, w, 36 * k), $"{G.Save.MoonCountAll()} {T("ui.moonstones")}", hint, new Color(1f, 0.9f, 0.6f)); y += 24 * k; }
                 if (page == Page.Confirm)
                 {
                     var wrap = new GUIStyle(row) { wordWrap = true, alignment = TextAnchor.MiddleCenter };
@@ -395,12 +398,12 @@ namespace Lumi
 
             if (page == Page.Settings)
             {
-                float tw = w / Tabs.Length;
-                for (int i = 0; i < Tabs.Length; i++)
+                float tw = w / TabCount;
+                for (int i = 0; i < TabCount; i++)
                 {
                     var tr = new Rect(x + i * tw, y, tw - 8 * k, 48 * k);
                     Box(tr, i == tab ? new Color(0.98f, 0.78f, 0.35f, 0.9f) : new Color(1, 1, 1, 0.12f));
-                    Text(tr, Tabs[i], tabSt, i == tab ? new Color(0.2f, 0.1f, 0.05f) : Color.white);
+                    Text(tr, T(TabKeys[i]), tabSt, i == tab ? new Color(0.2f, 0.1f, 0.05f) : Color.white);
                     if (e.type == EventType.MouseDown && tr.Contains(e.mousePosition)) { tab = i; Show(Page.Settings); e.Use(); }
                 }
                 y += 66 * k;
@@ -448,8 +451,8 @@ namespace Lumi
             }
 
             string h = page == Page.Settings
-                ? "Pfeile/Stick: wählen und ändern   ·   Q/E bzw. LB/RB: Reiter   ·   Enter/A: ändern   ·   Esc/B: zurück"
-                : "Pfeile/Stick: wählen   ·   Enter/A: bestätigen   ·   Esc/B: zurück";
+                ? T("u.hintSettings")
+                : T("u.hintMenu");
             Text(new Rect(0, Screen.height - 70 * k, Screen.width, 40 * k), h, hint, new Color(1, 1, 1, 0.75f));
         }
 
@@ -457,21 +460,21 @@ namespace Lumi
         {
             string[,] rows =
             {
-                { "Laufen / Kamera", "WASD / Maus", "linker / rechter Stick" },
-                { "Springen, Doppelsprung", "Leertaste", "A" },
-                { "Drehung", "linke Maustaste / J", "X" },
-                { "Stampfen (in der Luft)", "Umschalt / C", "B, LT" },
-                { "Röhre betreten / sprechen", "E", "Y" },
-                { "Pause / Menü", "Esc", "Start" },
-                { "Hochskalierung wechseln", "F2", "Back" },
-                { "Grafik-Info", "F3", "" },
-                { "Raytracing an/aus", "F4", "" },
-                { "Beenden", "F10", "" },
+                { T("u.c0"), "WASD / " + T("u.keyboard").Split('/')[1], T("u.sticks") },
+                { T("u.c1"), T("u.space"), "A" },
+                { T("u.c2"), T("u.lbm"), "X" },
+                { T("u.c3"), T("u.shift"), "B, LT" },
+                { T("u.c4"), "E", "Y" },
+                { T("u.c5"), "Esc", "Start" },
+                { T("u.c6"), "F2", "Back" },
+                { T("u.c7"), "F3", "" },
+                { T("u.c8"), "F4", "" },
+                { T("u.c9"), "F10", "" },
             };
             float rh = 40 * k;
-            Text(new Rect(x, y, w * 0.42f, rh), "Aktion", row, new Color(1f, 0.85f, 0.5f));
-            Text(new Rect(x + w * 0.42f, y, w * 0.3f, rh), "Tastatur/Maus", row, new Color(1f, 0.85f, 0.5f));
-            Text(new Rect(x + w * 0.72f, y, w * 0.28f, rh), "Controller", row, new Color(1f, 0.85f, 0.5f));
+            Text(new Rect(x, y, w * 0.42f, rh), T("u.action"), row, new Color(1f, 0.85f, 0.5f));
+            Text(new Rect(x + w * 0.42f, y, w * 0.3f, rh), T("u.keyboard"), row, new Color(1f, 0.85f, 0.5f));
+            Text(new Rect(x + w * 0.72f, y, w * 0.28f, rh), T("u.controller"), row, new Color(1f, 0.85f, 0.5f));
             y += rh;
             for (int i = 0; i < rows.GetLength(0); i++)
             {
