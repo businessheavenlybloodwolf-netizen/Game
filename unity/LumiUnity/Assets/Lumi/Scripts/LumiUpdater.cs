@@ -1,7 +1,7 @@
-// Auto-Update der Unity-Fassung über GitHub-Releases (Tag „unity-v<version>“ im Repo Game).
+﻿// Auto-Update der Unity-Fassung über GitHub-Releases (Tag „unity-v<version>“ im Repo Game).
 // Beim Start (Einstellung „Nach Updates suchen“) wird die neueste Version abgefragt. Ist sie neuer als
 // Application.version, erscheint im Titelmenü „Update installieren“. Dann werden alle Installer-Teile
-// (LUMI-Setup-<v>.exe + LUMI-Setup-<v>-N.bin) in einen Temp-Ordner geladen, Größe und SHA-256 geprüft,
+// (LUMI-und-das-Morgenlicht-Setup-<v>.exe + …-N.bin) in einen Temp-Ordner geladen, Größe und SHA-256 geprüft,
 // der Installer still gestartet (er schließt das Spiel, aktualisiert den Ordner und startet LUMI neu).
 using System;
 using System.Collections;
@@ -78,7 +78,7 @@ namespace Lumi
                 {
                     var a = ao as Dictionary<string, object>;
                     string n = U.Str(a, "name");
-                    if (!n.StartsWith("LUMI-Setup-")) continue;
+                    if (!n.StartsWith("LUMI-und-das-Morgenlicht-Setup-") && !n.StartsWith("LUMI-Setup-")) continue;
                     string dg = U.Str(a, "digest");
                     assets.Add(new Asset { Name = n, Url = U.Str(a, "browser_download_url"), Size = (long)U.Num(a, "size"), Sha = dg.StartsWith("sha256:") ? dg.Substring(7) : null });
                 }

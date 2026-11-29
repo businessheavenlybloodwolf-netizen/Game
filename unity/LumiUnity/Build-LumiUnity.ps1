@@ -8,7 +8,7 @@
       -Only "W0_Reich,W0_0"        nur diese Level importieren (schneller Test)
       -SkipExport                  Export aus dem Web-Spiel überspringen
       -NoBuild                     nur einrichten + importieren, keine .exe
-  Ergebnis: Build\Windows\Lumi.exe   (DirectX 12; Vulkan: Lumi.exe -force-vulkan)
+  Ergebnis: Build\Windows\LUMI und das Morgenlicht.exe   (DirectX 12; Vulkan: "LUMI und das Morgenlicht.exe" -force-vulkan)
 #>
 param(
   [string]$UnityVersion = "",
@@ -106,7 +106,7 @@ $p = Start-Process $Unity -ArgumentList @("-batchmode", "-projectPath", "`"$Proj
 if ($p.ExitCode -ne 0) { throw "Paket-Installation fehlgeschlagen (Log: Logs\1-pakete.log)" }
 
 # --- 5. Grafik + Import + Build ---
-Step "5/5  HDRP/DLSS einrichten, Level importieren$(if (-not $NoBuild) {', Lumi.exe bauen'})"
+Step "5/5  HDRP/DLSS einrichten, Level importieren$(if (-not $NoBuild) {', Spiel bauen'})"
 $env:LUMI_ONLY = $Only
 $env:LUMI_NOBUILD = $(if ($NoBuild) { "1" } else { "0" })
 $p = Start-Process $Unity -ArgumentList @("-batchmode", "-quit", "-projectPath", "`"$Project`"", "-executeMethod", "Lumi.EditorTools.LumiSetup.BatchAll", "-logFile", "`"$log\2-build.log`"") -PassThru; $null = $p.Handle; $p.WaitForExit()
@@ -115,6 +115,6 @@ if ($p.ExitCode -ne 0) { throw "Einrichten/Build fehlgeschlagen (Log: Logs\2-bui
 Write-Host ""
 if ($NoBuild) { Write-Host "Fertig. Projekt im Unity Hub öffnen und auf Play drücken." -ForegroundColor Green }
 else {
-  Write-Host "Fertig:  $Project\Build\Windows\Lumi.exe" -ForegroundColor Green
-  Write-Host "Vulkan:  Lumi.exe -force-vulkan"
+  Write-Host "Fertig:  $Project\Build\Windows\LUMI und das Morgenlicht.exe" -ForegroundColor Green
+  Write-Host "Vulkan:  \"LUMI und das Morgenlicht.exe\" -force-vulkan"
 }

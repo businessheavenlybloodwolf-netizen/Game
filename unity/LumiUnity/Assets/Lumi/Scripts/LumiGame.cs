@@ -79,6 +79,7 @@ namespace Lumi
             Application.targetFrameRate = -1;
             QualitySettings.vSyncCount = 0;
             Physics.autoSyncTransforms = true;
+            LumiSave.MigrateOldFolder();                        // Umbenennung „Lumi“ → „LUMI und das Morgenlicht“: Spielstände mitnehmen
             LumiSettings.Load(LumiSave.Load(1));               // ältere Spielstände: Grafik-Einstellungen übernehmen
             LumiSave.Slot = Mathf.Clamp(LumiSettings.Current.slot, 1, LumiSave.Slots);
             if (DiagMode) { LumiSave.Slot = 99; LumiSave.Delete(99); } // Diagnose: eigener, leerer Spielstand (lumi-save-99.json)

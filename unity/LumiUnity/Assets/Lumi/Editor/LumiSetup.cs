@@ -279,12 +279,15 @@ namespace Lumi.EditorTools
             string vf = Path.Combine(Application.dataPath, "..", "version.txt");
             if (File.Exists(vf)) PlayerSettings.bundleVersion = File.ReadAllText(vf).Trim();
             SetIcon();
+            PlayerSettings.productName = ExeName; // Fenstertitel, Taskleiste, Ordner der Spielstände
             string outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Build", "Windows"));
+            // alten Build entfernen (sonst landen z. B. die alte Lumi.exe und Lumi_Data mit im Installer)
+            if (Directory.Exists(outDir)) try { Directory.Delete(outDir, true); } catch (Exception e) { Log("Alter Build nicht ganz gelöscht: " + e.Message); }
             Directory.CreateDirectory(outDir);
             var opts = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
-                locationPathName = Path.Combine(outDir, "Lumi.exe"),
+                locationPathName = Path.Combine(outDir, ExeName + ".exe"),
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.CompressWithLz4HC, // Leveldaten komprimiert: Download/Installer viel kleiner
             };
@@ -293,6 +296,8 @@ namespace Lumi.EditorTools
             Log($"Build: {report.summary.result}, {report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalErrors} Fehler -> {opts.locationPathName}");
             if (Application.isBatchMode && report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1);
         }
+
+        public const string ExeName = "LUMI und das Morgenlicht";
 
         // Spiel-Symbol (Lumi mit Flamme) für Lumi.exe, Taskleiste und Fenster – aus assets/icon-1024.png des Web-Spiels
         static void SetIcon()

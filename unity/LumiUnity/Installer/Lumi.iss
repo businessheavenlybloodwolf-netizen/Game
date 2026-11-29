@@ -1,12 +1,13 @@
 ﻿; Windows-Installer für LUMI (Unity-Fassung) – Inno Setup 6.
 ; Gebaut von Release-LumiUnity.ps1:  ISCC.exe /DAppVersion=1.0.0 Lumi.iss
-; Ausgabe: Installer\Output\LUMI-Setup-<v>.exe (+ LUMI-Setup-<v>-1.bin … bei mehr als 2 GB; GitHub erlaubt max. 2 GB je Datei)
+; Ausgabe: Installer\Output\LUMI-und-das-Morgenlicht-Setup-<v>.exe (+ …-1.bin … bei mehr als 2 GB; GitHub erlaubt max. 2 GB je Datei)
 ; Das Spiel aktualisiert sich selbst (LumiUpdater): lädt diese Dateien und startet den Installer mit /SILENT.
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
 #define BuildDir "..\Build\Windows"
+#define ExeName "LUMI und das Morgenlicht.exe"
 
 [Setup]
 AppId={{C6D359BC-9A35-498F-9BA1-AECF307E7160}
@@ -16,8 +17,8 @@ AppVerName=LUMI und das Morgenlicht {#AppVersion}
 AppPublisher=Lumi
 AppPublisherURL=https://github.com/businessheavenlybloodwolf-netizen/Game
 AppUpdatesURL=https://github.com/businessheavenlybloodwolf-netizen/Game/releases
-DefaultDirName={autopf}\LUMI
-DefaultGroupName=LUMI
+DefaultDirName={autopf}\LUMI und das Morgenlicht
+DefaultGroupName=LUMI und das Morgenlicht
 DisableProgramGroupPage=yes
 ; Wahl beim ersten Start: für alle Benutzer (Admin) oder nur für mich – Updates nutzen danach denselben Ordner
 PrivilegesRequired=lowest
@@ -28,9 +29,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 SetupIconFile=..\..\..\assets\icon.ico
-UninstallDisplayIcon={app}\Lumi.exe
+UninstallDisplayIcon={app}\{#ExeName}
 OutputDir=Output
-OutputBaseFilename=LUMI-Setup-{#AppVersion}
+OutputBaseFilename=LUMI-und-das-Morgenlicht-Setup-{#AppVersion}
 Compression=lzma2/normal
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
@@ -58,16 +59,18 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [InstallDelete]
 ; alte Spieldaten vor dem Update entfernen (Spielstände liegen in AppData und bleiben erhalten)
 Type: filesandordirs; Name: "{app}\Lumi_Data"
+Type: files; Name: "{app}\Lumi.exe"
+Type: filesandordirs; Name: "{app}\LUMI und das Morgenlicht_Data"
 
 [Files]
-Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "Lumi_BurstDebugInformation_DoNotShip,Lumi_BackUpThisFolder_ButDontShipItWithYourGame"
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*_BurstDebugInformation_DoNotShip,*_BackUpThisFolder_ButDontShipItWithYourGame"
 
 [Icons]
-Name: "{group}\LUMI"; Filename: "{app}\Lumi.exe"
-Name: "{group}\LUMI (Vulkan)"; Filename: "{app}\Lumi.exe"; Parameters: "-force-vulkan"
-Name: "{group}\{cm:UninstallProgram,LUMI}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\LUMI"; Filename: "{app}\Lumi.exe"; Tasks: desktopicon
+Name: "{group}\LUMI und das Morgenlicht"; Filename: "{app}\{#ExeName}"
+Name: "{group}\LUMI und das Morgenlicht (Vulkan)"; Filename: "{app}\{#ExeName}"; Parameters: "-force-vulkan"
+Name: "{group}\{cm:UninstallProgram,LUMI und das Morgenlicht}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\LUMI und das Morgenlicht"; Filename: "{app}\{#ExeName}"; Tasks: desktopicon
 
 [Run]
 ; nach der Installation (auch beim stillen Update) das Spiel starten
-Filename: "{app}\Lumi.exe"; Description: "{cm:LaunchProgram,LUMI}"; Flags: nowait postinstall
+Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,LUMI und das Morgenlicht}"; Flags: nowait postinstall

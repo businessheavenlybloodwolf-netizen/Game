@@ -258,6 +258,25 @@ namespace Lumi
 
         public static bool Exists(int slot) => System.IO.File.Exists(PathOf(slot));
 
+        /// Früher hieß das Spiel intern „Lumi“ (Ordner …\LocalLow\Lumi\Lumi). Beim ersten Start unter neuem Namen
+        /// werden Spielstände und Einstellungen von dort kopiert (nur Dateien, die es im neuen Ordner noch nicht gibt).
+        public static void MigrateOldFolder()
+        {
+            try
+            {
+                string now = Application.persistentDataPath;
+                string old = System.IO.Path.Combine(System.IO.Directory.GetParent(now).FullName, "Lumi");
+                if (string.Equals(System.IO.Path.GetFullPath(old).TrimEnd('\\'), System.IO.Path.GetFullPath(now).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || !System.IO.Directory.Exists(old)) return;
+                System.IO.Directory.CreateDirectory(now);
+                foreach (var f in System.IO.Directory.GetFiles(old, "lumi-*.json"))
+                {
+                    string to = System.IO.Path.Combine(now, System.IO.Path.GetFileName(f));
+                    if (!System.IO.File.Exists(to)) { System.IO.File.Copy(f, to); Debug.Log("[Lumi] übernommen: " + System.IO.Path.GetFileName(f)); }
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[Lumi] Alte Spielstände nicht übernommen: " + e.Message); }
+        }
+
         public static LumiSave Load() => Load(Slot);
         public static LumiSave Load(int slot)
         {
