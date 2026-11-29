@@ -131,6 +131,7 @@ export class Level {
     this.par = this.par || 60;
     const Tb = performance.now();
     this.buildTerrain();
+    this.clearPortals();
     this.genTimes = { env: Math.round(Ta - T0), gen: Math.round(Tb - Ta) };
     const T1 = performance.now();
     M.refine(this.group);
@@ -144,6 +145,40 @@ export class Level {
     }
     this.loadTimes = { build: Math.round(T1 - T0), refine: Math.round(T2 - T1), bake: Math.round(T3 - T2), grass: Math.round(performance.now() - T3) };
     this.buildSparkInstances();
+  }
+
+  // Röhren und Tore freihalten: Bäume, Korallen, Büsche usw. werden nach Röhren/Toren verstreut und kennen sie nicht.
+  // Alles ab 1,2 m Höhe, das in den Freiraum ragt (Röhre r 3,4 m, Tor r 3,2 m; Oberkante … +5 m), wird entfernt –
+  // samt seiner schmalen Kollision. Blumen/Gras (flach) bleiben. Prüfen: node tools/check-portals.cjs
+  clearPortals() {
+    if (!this.portals.length) return;
+    this.group.updateMatrixWorld(true);
+    const box = new THREE.Box3(), size = new THREE.Vector3();
+    const zones = this.portals.map((p) => {
+      const R = p.pipe ? 3.4 : 3.2, y0 = p.pipe ? p.top - 0.2 : p.y + 0.3;
+      return { x: p.x, z: p.z, R, y0, y1: y0 + 5 };
+    });
+    const inZone = (b) => zones.some((q) => {
+      if (b.max.y <= q.y0 || b.min.y >= q.y1) return false;
+      const dx = Math.max(b.min.x - q.x, 0, q.x - b.max.x), dz = Math.max(b.min.z - q.z, 0, q.z - b.max.z);
+      return Math.hypot(dx, dz) < q.R;
+    });
+    const removed = [];
+    this.staticRoots = this.staticRoots.filter((root) => {
+      if (root.userData.dyn) return true;
+      box.setFromObject(root); if (box.isEmpty()) return true;
+      box.getSize(size);
+      if (size.x > 25 || size.z > 25 || size.y < 1.2) return true; // Gelände/Inseln bzw. flache Deko bleiben
+      if (!inZone(box)) return true;
+      if (root.parent) root.parent.remove(root);
+      removed.push(box.clone());
+      return false;
+    });
+    if (!removed.length) return;
+    // schmale Kollisionen (Stämme, Kristalle) der entfernten Teile mit entfernen
+    this.colliders = this.colliders.filter((c) => !(c.type === 'cyl' && c.r <= 1.2 &&
+      removed.some((b) => c.x >= b.min.x - 0.1 && c.x <= b.max.x + 0.1 && c.z >= b.min.z - 0.1 && c.z <= b.max.z + 0.1)));
+    this.clearedDecor = removed.length;
   }
 
   // Unbewegliche Teile pro Material zu wenigen großen Meshes verschmelzen (spart tausende Draw Calls).

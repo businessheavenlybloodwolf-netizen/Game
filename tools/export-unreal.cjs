@@ -35,6 +35,16 @@ const tmp = path.join(__dirname, 'unreal-export', 'dist');
   }
   // node tools/export-unreal.cjs --only-models  → nur die allgemeinen Modelle (Lumi, Sammelobjekte …), keine Level
   if (process.argv.includes('--only-models')) { await browser.close(); return; }
+  // Audio: Effekte + Musik als WAV (unreal/LumiUE/Content/Lumi/Audio/{Sfx,Music}) – beim vollen Export und mit --only-audio
+  if (!process.argv[2] || process.argv.includes('--only-audio')) {
+    const audioDir = path.join(root, 'unreal', 'LumiUE', 'Content', 'Lumi', 'Audio');
+    fs.mkdirSync(path.join(audioDir, 'Sfx'), { recursive: true }); fs.mkdirSync(path.join(audioDir, 'Music'), { recursive: true });
+    const au = await page.evaluate(() => window.__lumiExportAudio());
+    for (const [n, b] of Object.entries(au.sfx)) fs.writeFileSync(path.join(audioDir, 'Sfx', n + '.wav'), Buffer.from(b, 'base64'));
+    for (const [n, b] of Object.entries(au.music)) fs.writeFileSync(path.join(audioDir, 'Music', n + '.wav'), Buffer.from(b, 'base64'));
+    console.log('✓ Audio:', Object.keys(au.sfx).length, 'Effekte,', Object.keys(au.music).length, 'Musikstücke');
+    if (process.argv.includes('--only-audio')) { await browser.close(); return; }
+  }
   for (const w of worlds) for (const i of levels) {
     const t0 = Date.now();
     const r = await page.evaluate(([w, i]) => window.__lumiExport(w, i), [w, i]);

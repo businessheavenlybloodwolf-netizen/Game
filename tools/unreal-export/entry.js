@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { TERRAIN_TEX } from '../../src/terrain.js';
 import * as M from '../../src/models.js';
+import { GameAudio } from '../../src/audio.js';
+import { Level } from '../../src/world.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const vec = (v) => [r3(v.x), r3(v.y), r3(v.z)];
@@ -292,6 +294,105 @@ window.__lumiExportModels = async () => {
     Bouncer: M.createBouncer(), Crate: M.createCrate(), Moonstone: M.createMoonstone(), Key: M.createKey(), Sign: M.createSign() };
   for (const [n, o] of Object.entries(list)) out[n] = await modelGlb(o, n);
   Object.assign(out, await lumiParts());
+  return out;
+};
+
+// ---------------- Prüfung: versperren Bäume/Deko Röhren oder Tore? ----------------
+// Freiraum: Röhre = Zylinder r 3,4 m um die Öffnung, Tor = Zylinder r 3,2 m um den Durchgang; Höhe Oberkante … +5 m.
+// Geprüft werden alle statischen Teile (Bäume, Steine, Büsche, Wahrzeichen …) – Boden/Plattformen (unterhalb oder > 25 m) zählen nicht.
+// Umrisse aller statischen Teile VOR dem Verschmelzen merken (danach sind die Gruppen leer)
+const origBake = Level.prototype.bakeStatic;
+Level.prototype.bakeStatic = function () {
+  this.group.updateMatrixWorld(true);
+  this._decor = [];
+  for (const root of this.staticRoots) {
+    const bx = new THREE.Box3().setFromObject(root);
+    if (!bx.isEmpty()) this._decor.push(bx);
+  }
+  return origBake.call(this);
+};
+
+window.__lumiPortalBlockers = (w, i) => {
+  const g = window.__lumi;
+  g.loadLevel(w, i);
+  const L = g.level, res = [];
+  const size = new THREE.Vector3();
+  for (const p of L.portals) {
+    const R = p.pipe ? 3.4 : 3.2, y0 = p.pipe ? p.top - 0.2 : p.y + 0.3, y1 = y0 + 5;
+    const hits = [];
+    for (const box of L._decor || []) {
+      box.getSize(size);
+      if (size.x > 25 || size.z > 25) continue;                 // Gelände, große Inseln
+      if (size.y < 1.2) continue;                               // Blumen, Gras, flache Steine – stören nicht
+      if (box.max.y <= y0 || box.min.y >= y1) continue;          // darunter (Boden) oder darüber
+      const dx = Math.max(box.min.x - p.x, 0, p.x - box.max.x), dz = Math.max(box.min.z - p.z, 0, p.z - box.max.z);
+      if (Math.hypot(dx, dz) >= R) continue;
+      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+      hits.push({ x: +cx.toFixed(1), z: +cz.toFixed(1), y: +box.min.y.toFixed(1), h: +size.y.toFixed(1), w: +Math.max(size.x, size.z).toFixed(1), name: 'Deko' });
+    }
+    if (hits.length) res.push({ portal: p.target.type + (p.target.i ?? ''), pipe: p.pipe, x: +p.x.toFixed(1), z: +p.z.toFixed(1), top: +(p.top ?? p.y).toFixed(1), hits });
+  }
+  return res;
+};
+
+// ---------------- Audio: Effekte und Musik des Web-Spiels als WAV (gleiche Synthese wie src/audio.js) ----------------
+const SFX = ['jump', 'jump2', 'land', 'spark', 'stomp', 'hurt', 'bounce', 'checkpoint', 'shard', 'crumble', 'pound', 'spin', 'bosshit',
+  'bossroar', 'oneup', 'heart', 'die', 'orb', 'boom', 'select', 'confirm', 'kill', 'clear', 'text'];
+const TRACKS = ['title', 'meadow', 'crystal', 'sky', 'tower', 'boss', 'lava', 'ice', 'desert', 'coral', 'bonus', 'finalboss', 'ending'];
+const SR = 44100;
+
+// Klanggraph wie GameAudio.init(), aber auf einem OfflineAudioContext
+function offlineAudio(seconds) {
+  const ctx = new OfflineAudioContext(1, Math.ceil(seconds * SR), SR);
+  const ga = new GameAudio();
+  ga.ctx = ctx; ga.muted = false;
+  ga.master = ctx.createGain(); ga.master.gain.value = 0.8;
+  const comp = ctx.createDynamicsCompressor();
+  ga.master.connect(comp); comp.connect(ctx.destination);
+  ga.music = ctx.createGain(); ga.music.gain.value = 0.32; ga.music.connect(ga.master);
+  ga.sfx = ctx.createGain(); ga.sfx.gain.value = 0.7; ga.sfx.connect(ga.master);
+  ga.delay = ctx.createDelay(1.0);
+  ga.delayFb = ctx.createGain(); ga.delayFb.gain.value = 0.35;
+  ga.delaySend = ctx.createGain(); ga.delaySend.gain.value = 0.2;
+  ga.delaySend.connect(ga.delay); ga.delay.connect(ga.delayFb); ga.delayFb.connect(ga.delay); ga.delay.connect(ga.music);
+  ga.noiseBuf = ctx.createBuffer(1, SR, SR);
+  const d = ga.noiseBuf.getChannelData(0);
+  for (let i = 0; i < SR; i++) d[i] = Math.random() * 2 - 1;
+  return ga;
+}
+
+function wav(samples) { // 16 Bit, mono
+  const n = samples.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVE'); s(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 32767, true);
+  return toBase64(buf);
+}
+
+window.__lumiExportAudio = async () => {
+  const out = { sfx: {}, music: {} };
+  for (const name of SFX) {
+    const ga = offlineAudio(2.5);
+    ga.play(name);
+    const data = (await ga.ctx.startRendering()).getChannelData(0);
+    let end = data.length; while (end > 0 && Math.abs(data[end - 1]) < 1e-4) end--;
+    out.sfx[name] = wav(data.subarray(0, Math.min(data.length, end + Math.round(0.05 * SR))));
+  }
+  for (const name of TRACKS) {
+    // eine Schleife (Takte × 16 Sechzehntel) + 4 s Nachhall; der Nachhall wird auf den Anfang gelegt → nahtlose Schleife
+    const probe = offlineAudio(0.1); probe.playMusic(name);
+    const { def, deg, melody } = probe.track;
+    const s16 = 60 / def.bpm / 4, steps = def.prog.length * 16, loop = steps * s16;
+    const ga = offlineAudio(loop + 4);
+    ga.playMusic(name);
+    for (let st = 0; st < steps; st++) ga.playStep(st, 0.0001 + st * s16, s16, def, deg, melody);
+    const data = (await ga.ctx.startRendering()).getChannelData(0);
+    const L = Math.round(loop * SR), res = new Float32Array(L);
+    for (let i = 0; i < data.length; i++) res[i % L] += data[i];
+    out.music[name] = wav(res);
+  }
   return out;
 };
 
