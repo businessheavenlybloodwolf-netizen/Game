@@ -1,4 +1,4 @@
-// Alle Spielobjekte, die LumiGame aus den Level-Daten erzeugt. Verhalten nach src/world.js (gleiche Zeiten, Radien, Formeln).
+﻿// Alle Spielobjekte, die LumiGame aus den Level-Daten erzeugt. Verhalten nach src/world.js (gleiche Zeiten, Radien, Formeln).
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -124,7 +124,8 @@ namespace Lumi
             swirl = s.transform;
         }
 
-        public string Label => Locked ? Title + "  (verschlossen)" : Title;
+        public string Label => Locked ? Title + "  (" + LumiText.T("u.lockedTag") + ")" : Title;
+        public string Label2 => TargetType == "challenge" && LumiGame.Instance ? LumiGame.Instance.RecordText(LumiGame.Instance.World, TargetIndex) : null;
         public Vector3 LabelPos => transform.position + Vector3.up * ((Pipe ? Top : 0f) + 3f);
 
         void Update() { if (Pipe && swirl) swirl.Rotate(0, 86f * Time.deltaTime, 0, Space.Self); }
@@ -350,6 +351,7 @@ namespace Lumi
             var r = g.GetComponent<Renderer>();
             if (r.material.HasProperty("_Smoothness")) r.material.SetFloat("_Smoothness", style == "lava" ? 0.3f : 0.95f);
             if (e > 0f) U.Tint(g, c, e);
+            LumiWaves.Make(g, Area.width, Area.height, style == "lava", c, e); // Wellen + wanderndes Muster
         }
 
         public bool Kills(Vector3 feet) => Area.Contains(new Vector2(feet.x, feet.z)) && feet.y < Level - 0.2f;
@@ -362,6 +364,7 @@ namespace Lumi
         public float Range = 3f, Speed = 2.2f, Radius = 0.62f, Height = 1.15f;
         public bool AxisX = true, Chase, Alive = true, Stompable = true;
         float t, dying;
+        Transform body; readonly List<Transform> wings = new List<Transform>();
 
         public void Setup(string type, string model, float range, bool axisX, float speed, bool chase)
         {
@@ -370,14 +373,28 @@ namespace Lumi
             Stompable = type != "dornling";
             Home = transform.position + (type == "flatterling" ? Vector3.up * 1.8f : Vector3.zero);
             transform.position = Home; t = Random.value * 10f;
-            Visual(model, PrimitiveType.Sphere, new Vector3(Radius * 2, Height, Radius * 2), type == "dornling" ? new Color(0.5f, 0.3f, 0.6f) : new Color(0.55f, 0.45f, 0.8f), new Vector3(0, Height / 2f, 0));
+            var vis = Visual(model, PrimitiveType.Sphere, new Vector3(Radius * 2, Height, Radius * 2), type == "dornling" ? new Color(0.5f, 0.3f, 0.6f) : new Color(0.55f, 0.45f, 0.8f), new Vector3(0, Height / 2f, 0));
+            // Körper in einem eigenen Gelenk (für Stauchen/Strecken), Flügel einzeln (world.js updateEnemies)
+            body = new GameObject("Körper").transform; body.SetParent(transform, false);
+            if (vis) vis.transform.SetParent(body, true);
+            if (model != null && G)
+            {
+                var piv = G.EnemyWings(type);
+                for (int j = 0; j < piv.Count; j++)
+                {
+                    var wt = new GameObject("Flügel" + j).transform; wt.SetParent(body, false); wt.localPosition = piv[j];
+                    if (U.Model(model + "_Wing" + j, wt) != null) wings.Add(wt); else Destroy(wt.gameObject);
+                }
+            }
         }
 
         public void Defeat()
         {
             if (!Alive) return;
-            Alive = false; dying = 0.4f;
+            Alive = false; dying = 0.001f;
             LumiGame.Sfx("stomp");
+            LumiFx.Burst(transform.position + Vector3.up * 0.5f, new Color(0.56f, 0.47f, 0.75f), 14, speed: 5f, size: 0.9f, add: false);
+            LumiFx.Burst(transform.position + Vector3.up * 0.5f, new Color(0.36f, 0.25f, 0.56f), 5, speed: 5f, size: 0.9f, add: false);
             G.SpawnSparks(transform.position, 1);
         }
 
@@ -386,9 +403,10 @@ namespace Lumi
             if (Frozen) return;
             if (!Alive)
             {
-                dying -= Time.deltaTime;
-                transform.localScale = Vector3.one * Mathf.Max(0.01f, dying / 0.4f);
-                if (dying <= 0f) Destroy(gameObject);
+                // platt gedrückt und breit (wie im Web), nach 0,3 s weg
+                dying += Time.deltaTime;
+                transform.localScale = new Vector3(1 + dying * 3, Mathf.Max(0.05f, 1 - dying * 4), 1 + dying * 3);
+                if (dying > 0.3f) Destroy(gameObject);
                 return;
             }
             t += Time.deltaTime;
@@ -406,10 +424,22 @@ namespace Lumi
                 goal = Home + (AxisX ? new Vector3(-off, 0, 0) : new Vector3(0, 0, off));
                 pos = Vector3.MoveTowards(pos, new Vector3(goal.x, pos.y, goal.z), Speed * 1.5f * Time.deltaTime);
             }
-            if (Type == "flatterling") pos.y = Home.y + Mathf.Sin(t * 3f) * 0.25f;
+            if (Type == "flatterling")
+            {
+                // Kreisflug um die Heimat (world.js: a = t·0,8), Auf und Ab, Flügelschlag
+                float a = t * 0.8f;
+                pos = new Vector3(Home.x - Mathf.Cos(a) * Range, Home.y + Mathf.Sin(t * 2.5f) * 0.5f, Home.z + Mathf.Sin(a) * Range);
+                for (int j = 0; j < wings.Count; j++) wings[j].localRotation = Quaternion.Euler(0, 0, (j == 0 ? -1f : 1f) * Mathf.Sin(t * 18f) * 0.6f * Mathf.Rad2Deg);
+            }
+            else if (body)
+            {
+                // Watscheln: Stauchen/Strecken im Schritt
+                float sq = Mathf.Sin(t * (Type == "dornling" ? 6f : 9f));
+                body.localScale = new Vector3(1 + sq * 0.06f, 1 - sq * 0.08f, 1 + sq * 0.06f);
+            }
             Vector3 mv = pos - transform.position; mv.y = 0;
             transform.position = pos;
-            if (mv.sqrMagnitude > 1e-6f) transform.rotation = Quaternion.LookRotation(mv);
+            if (mv.sqrMagnitude > 1e-6f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(mv), Mathf.Min(1f, Time.deltaTime * 8f));
 
             if (!p) return;
             Vector3 f = p.Feet;
@@ -439,6 +469,8 @@ namespace Lumi
             if (Broken) return;
             Broken = true;
             LumiGame.Sfx("crate");
+            LumiFx.Burst(transform.position + Vector3.up * 0.5f, new Color(0.75f, 0.53f, 0.31f), 8, speed: 6f, size: 0.6f, add: false, gravity: -15f);
+            LumiFx.Burst(transform.position + Vector3.up * 0.5f, new Color(0.48f, 0.29f, 0.16f), 4, speed: 6f, size: 0.6f, add: false, gravity: -15f);
             G.SpawnSparks(transform.position, Sparks);
             if (!string.IsNullOrEmpty(MoonId)) G.SpawnMoon(transform.position + Vector3.up * 1.5f, MoonId);
             Destroy(gameObject);
@@ -473,66 +505,10 @@ namespace Lumi
             var c = gameObject.AddComponent<CapsuleCollider>(); c.center = new Vector3(0, 0.75f, 0); c.height = 1.5f; c.radius = 0.4f;
         }
 
-        public string Label => Kind == "quest" ? "!" : Kind == "shop" ? "Laden" : "?";
+        public string Label => Kind == "quest" ? "!" : Kind == "shop" ? LumiText.T("u.shop") : "?";
         public Vector3 LabelPos => transform.position + Vector3.up * 2.3f;
 
         void Update() { if (vis) vis.localPosition = new Vector3(0, (model ? 0f : 0.75f) + Mathf.Abs(Mathf.Sin(T * 3f)) * 0.08f, 0); }
     }
 
-    // Boss (Phase 1: verfolgt Lumi, Treffer durch Stampfen/Drehung/Draufspringen; die echten Angriffs-Muster folgen)
-    public class LumiBoss : LumiActor
-    {
-        public string Type; public Vector3 Center; public float ArenaR = 18f; public int Hp = 3, MaxHp = 3; public bool Alive = true;
-        float t, hitCd, dying, radius = 1.5f;
-
-        public void Setup(string type, string model, float arenaR, int hp)
-        {
-            Type = type; ArenaR = arenaR; Hp = MaxHp = Mathf.Max(1, hp); Center = transform.position;
-            var m = Visual(model, PrimitiveType.Sphere, Vector3.one * 4f, new Color(0.6f, 0.3f, 0.5f), new Vector3(0, 2f, 0));
-            var rs = m.GetComponentsInChildren<Renderer>();
-            if (rs.Length > 0) { var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); radius = Mathf.Max(1.5f, b.extents.magnitude * 0.55f); }
-        }
-
-        public bool TryHit()
-        {
-            if (!Alive || hitCd > 0f) return false;
-            Hp--; hitCd = 1.2f;
-            LumiGame.Sfx("bosshit");
-            G.Toast($"Treffer! {MaxHp - Hp} / {MaxHp}", 1.5f);
-            if (Hp <= 0) { Alive = false; dying = 2.5f; }
-            return true;
-        }
-
-        void Update()
-        {
-            if (Frozen) return;
-            t += Time.deltaTime;
-            if (hitCd > 0f) hitCd -= Time.deltaTime;
-            if (!Alive)
-            {
-                dying -= Time.deltaTime;
-                transform.localScale = Vector3.one * Mathf.Max(0.01f, dying / 2.5f);
-                transform.Rotate(0, (240f + (2.5f - dying) * 300f) * Time.deltaTime, 0);
-                if (dying <= 0f) { G.BossDefeated(this); Destroy(gameObject); }
-                return;
-            }
-            var p = P;
-            float orbit = ArenaR * 0.45f;
-            Vector3 goal = Center + new Vector3(Mathf.Cos(t * 0.4f) * orbit, 0, Mathf.Sin(t * 0.4f) * orbit);
-            if (p && Mathf.Repeat(t, 8f) > 5f) goal = new Vector3(p.Feet.x, Center.y, p.Feet.z);
-            Vector3 pos = Vector3.MoveTowards(transform.position, goal, (hitCd > 0f ? 1.5f : 4.2f) * Time.deltaTime);
-            pos.y = Center.y + Mathf.Abs(Mathf.Sin(t * 2f)) * 0.4f;
-            transform.position = pos;
-            if (!p) return;
-            Vector3 look = p.Feet - pos; look.y = 0;
-            if (look.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(look);
-            Vector3 f = p.Feet;
-            if (new Vector2(f.x - pos.x, f.z - pos.z).magnitude < radius + 0.4f && f.y < pos.y + radius * 1.6f)
-            {
-                bool fromAbove = p.Velocity.y < 0f && f.y > pos.y + radius * 0.8f;
-                if (fromAbove) { TryHit(); p.Bounce(16f); }
-                else if (hitCd <= 0f) p.Hurt(pos);
-            }
-        }
-    }
 }

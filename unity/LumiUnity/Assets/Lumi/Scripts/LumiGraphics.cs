@@ -17,12 +17,23 @@ namespace Lumi
         public static Upscaler Mode = Upscaler.Auto;
         public static bool RayTracing = true;
         static float percent = 100f;
-        static bool scalerSet;
 #if LUMI_HDRP
+        static bool scalerSet;
         static GlobalIllumination gi;
         static ScreenSpaceReflection ssr;
         static ScreenSpaceAmbientOcclusion ao;
+        static Fog fogComp;
+        static Exposure expo;
+        static ColorAdjustments colorAdj;
+        static float baseMfp = 250f, baseFar = 280f;
 #endif
+
+        public static void DiagFogOff()
+        {
+#if LUMI_HDRP
+            if (fogComp) fogComp.enabled.Override(false);
+#endif
+        }
 
         public static bool DlssAvailable
         {
@@ -42,14 +53,14 @@ namespace Lumi
         {
             switch (m)
             {
-                case Upscaler.Auto: return "Automatisch";
+                case Upscaler.Auto: return LumiText.T("u.upAuto");
                 case Upscaler.DLAA: return "DLAA";
-                case Upscaler.DLSSQuality: return "DLSS Qualität";
-                case Upscaler.DLSSBalanced: return "DLSS Ausgewogen";
-                case Upscaler.DLSSPerformance: return "DLSS Leistung";
+                case Upscaler.DLSSQuality: return LumiText.T("u.upQuality");
+                case Upscaler.DLSSBalanced: return LumiText.T("u.upBalanced");
+                case Upscaler.DLSSPerformance: return LumiText.T("u.upPerf");
                 case Upscaler.FSR: return "FSR 2";
                 case Upscaler.STP: return "STP";
-                default: return "Nativ (TAA)";
+                default: return LumiText.T("u.upNative");
             }
         }
 
@@ -81,12 +92,13 @@ namespace Lumi
             percent = RenderPercent(Mode, outH);
             bool dlss = DlssAvailable;
             bool wantsNvidia = Mode == Upscaler.Auto || Mode == Upscaler.DLAA || Mode == Upscaler.DLSSQuality || Mode == Upscaler.DLSSBalanced || Mode == Upscaler.DLSSPerformance;
+#if LUMI_HDRP
+            // DynamicResolutionHandler gehört zum Core-RP-Paket: erst verfügbar, wenn HDRP installiert ist
             if (!scalerSet)
             {
                 DynamicResolutionHandler.SetDynamicResScaler(() => percent, DynamicResScalePolicyType.ReturnsPercentage);
                 scalerSet = true;
             }
-#if LUMI_HDRP
             var hd = cam.GetComponent<HDAdditionalCameraData>();
             if (!hd) hd = cam.gameObject.AddComponent<HDAdditionalCameraData>();
             hd.antialiasing = HDAdditionalCameraData.AntialiasingMode.TemporalAntialiasing;
@@ -109,7 +121,7 @@ namespace Lumi
             ApplyRayTracing();
         }
 
-        public static void BuildVolume(Transform parent, Color fog, float fogFar)
+        public static void BuildVolume(Transform parent, Color fog, float fogFar, Color skyTop, Color skyHorizon, Color skyBottom)
         {
 #if LUMI_HDRP
             var go = new GameObject("Grafik-Volume");
@@ -119,38 +131,124 @@ namespace Lumi
             var prof = ScriptableObject.CreateInstance<VolumeProfile>();
             vol.sharedProfile = prof;
 
-            var env = prof.Add<VisualEnvironment>(true);
-            env.skyType.Override((int)SkyType.PhysicallyBased);
+            // Add<T>(false): nur die ausdrücklich gesetzten Werte überschreiben (Add<T>(true) setzte alle Werte auf
+            // Code-Standardwerte). Himmel: Farbverlauf mit den Farben des Web-Spiels (theme.skyTop/Horizon/Bottom).
+            var env = prof.Add<VisualEnvironment>(false);
+            env.skyType.Override((int)SkyType.Gradient);
             env.skyAmbientMode.Override(SkyAmbientMode.Dynamic);
-            prof.Add<PhysicallyBasedSky>(true);
+            var sky = prof.Add<GradientSky>(false);
+            sky.top.Override(skyTop.linear);
+            sky.middle.Override(skyHorizon.linear);
+            sky.bottom.Override(skyBottom.linear);
+            sky.gradientDiffusion.Override(1.2f);
+            // Helligkeit passend zur Sonne (100 000 lx): Himmel liefert 20 000 lx – sonst wäre er neben der Sonne schwarz
+            sky.skyIntensityMode.Override(SkyIntensityMode.Lux);
+            sky.desiredLuxValue.Override(20000f);
 
-            var f = prof.Add<Fog>(true);
+            var f = prof.Add<Fog>(false);
+            fogComp = f;
             f.enabled.Override(true);
-            f.colorMode.Override(FogColorMode.ConstantColor);
-            f.color.Override(fog);
+            // Himmelsfarbe statt fester Farbe: eine feste Farbe ist bei Sonnen-Belichtung (100 000 lx) fast schwarz
+            // und färbte Himmel und Ferne schwarz. Die Theme-Farbe tönt den Nebel über die Albedo.
+            f.colorMode.Override(FogColorMode.SkyColor);
             f.albedo.Override(fog);
             f.meanFreePath.Override(Mathf.Max(30f, fogFar * 0.9f));
+            baseMfp = Mathf.Max(30f, fogFar * 0.9f); baseFar = fogFar;
             f.maximumHeight.Override(60f);
             f.enableVolumetricFog.Override(true);
 
-            gi = prof.Add<GlobalIllumination>(true);
-            gi.enable.Override(true);
-            ssr = prof.Add<ScreenSpaceReflection>(true);
-            ssr.enabled.Override(true);
-            ao = prof.Add<ScreenSpaceAmbientOcclusion>(true);
-            ao.intensity.Override(0.8f);
+            // keine Bewegungsunschärfe (HDRP-Standardprofil hat sie an; das Web-Spiel nicht – verschmiert beim Kameradrehen)
+            var mb = prof.Add<MotionBlur>(false);
+            mb.intensity.Override(0f);
+
+            gi = prof.Add<GlobalIllumination>(false);
+            ssr = prof.Add<ScreenSpaceReflection>(false);
+            ao = prof.Add<ScreenSpaceAmbientOcclusion>(false);
+            expo = prof.Add<Exposure>(false);
+            colorAdj = prof.Add<ColorAdjustments>(false);
+            ApplySettings();
+#endif
+        }
+
+        // Qualitätsstufe + Helligkeit + Raytracing auf das Volume anwenden (Menü „Einstellungen“)
+        //   Niedrig: nur Umgebungsverdeckung schwach · Mittel: + Spiegelungen, volumetrischer Nebel
+        //   Hoch: + globale Beleuchtung (SSGI) · Ultra: wie Hoch (mit Raytracing, wenn eingeschaltet)
+        public static int Quality = 3;
+        public static float Brightness;
+        public static void ApplySettings()
+        {
+#if LUMI_HDRP
+            if (fogComp) fogComp.enableVolumetricFog.Override(Quality >= 1);
+            if (ssr) ssr.enabled.Override(Quality >= 1 || RtOn);
+            if (gi) gi.enable.Override(Quality >= 2 || RtOn);
+            if (ao) ao.intensity.Override(Quality >= 1 ? 0.8f : 0.4f);
+            if (expo) expo.compensation.Override(Brightness);
             ApplyRayTracing();
+#endif
+        }
+
+        static bool RtOn => RayTracing && RayTracingAvailable;
+
+        // ---------- für Zwischensequenzen (cutscene.js fogTo / satTo) ----------
+        /// Sichtweite wie fog.far im Web (Meter); &lt;= 0 = zurück auf den Level-Wert
+        public static void FogFar(float far)
+        {
+#if LUMI_HDRP
+            if (fogComp) fogComp.meanFreePath.Override(far <= 0f ? baseMfp : Mathf.Max(8f, baseMfp * far / Mathf.Max(1f, baseFar)));
+#endif
+        }
+        public static float FogFarValue
+        {
+            get
+            {
+#if LUMI_HDRP
+                return fogComp ? fogComp.meanFreePath.value / baseMfp * baseFar : baseFar;
+#else
+                return 280f;
+#endif
+            }
+        }
+        /// Farbsättigung wie CSS saturate(v): 1 = normal, 0.2 = fast grau, 1.35 = kräftig
+        public static void Saturation(float v)
+        {
+#if LUMI_HDRP
+            if (colorAdj) colorAdj.saturation.Override(Mathf.Clamp((v - 1f) * 100f, -100f, 100f));
+            if (colorAdj) colorAdj.postExposure.Override(v < 1f ? Mathf.Log(0.85f + v * 0.15f, 2f) : 0f);
 #endif
         }
 
         static void ApplyRayTracing()
         {
 #if LUMI_HDRP
-            bool rt = RayTracing && RayTracingAvailable;
+            bool rt = RtOn;
             var mode = rt ? RayCastingMode.RayTracing : RayCastingMode.RayMarching;
             if (gi) gi.tracing.Override(mode);
             if (ssr) ssr.tracing.Override(mode);
             if (ao) ao.rayTracing.Override(rt);
+#endif
+        }
+
+        // Diagnose: was der Volume-Stack für die Kamera tatsächlich ergibt
+        public static string DiagStack(Camera cam)
+        {
+#if LUMI_HDRP
+            // HDRP rechnet pro Kamera mit eigenem Stack (VolumeManager.instance.stack ist nur der Standard-Stack)
+            var st = cam ? HDCamera.GetOrCreate(cam).volumeStack : VolumeManager.instance.stack;
+            if (st == null) return "kein Volume-Stack für die Kamera";
+            var ve = st.GetComponent<VisualEnvironment>();
+            var fg = st.GetComponent<Fog>();
+            var ex = st.GetComponent<Exposure>();
+            var gi2 = st.GetComponent<GlobalIllumination>();
+            var hd = cam ? cam.GetComponent<HDAdditionalCameraData>() : null;
+            var hdrp = GraphicsSettings.currentRenderPipeline as HDRenderPipelineAsset;
+            string s = $"skyType={ve.skyType.value} skyAmbient={ve.skyAmbientMode.value} fog={fg.enabled.value}/{fg.colorMode.value} volFog={fg.enableVolumetricFog.value} mfp={fg.meanFreePath.value}";
+            s += $" exposure={ex.mode.value} fixed={ex.fixedExposure.value} gi={gi2.enable.value}/{gi2.tracing.value}";
+            s += $" clear={(hd ? hd.clearColorMode.ToString() : "-")} volMask={(hd ? hd.volumeLayerMask.value : -1)}";
+            s += $" pipeline={(hdrp ? hdrp.name : "KEIN HDRP")} rtSupport={SystemInfo.supportsRayTracing}";
+            s += $" rtAsset={(hdrp ? hdrp.currentPlatformRenderPipelineSettings.supportRayTracing : false)} volumes={UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None).Length}";
+            return s;
+#else
+            return "ohne HDRP";
 #endif
         }
 
@@ -160,7 +258,7 @@ namespace Lumi
             bool wantsNvidia = Mode != Upscaler.FSR && Mode != Upscaler.STP && Mode != Upscaler.Native;
             string tech = Mode == Upscaler.Native ? "TAA" : wantsNvidia && DlssAvailable ? (percent >= 99.9f ? "DLAA" : "DLSS") : Mode == Upscaler.STP ? "STP" : percent >= 99.9f ? "TAA" : "FSR 2";
             string s = $"Upscaling: {Name(Mode)} -> {tech} ({inH}p -> {outH}p)";
-            s += "   ·   Raytracing: " + (!RayTracingAvailable ? "nicht verfügbar" : RayTracing ? "an" : "aus");
+            s += "   ·   " + LumiText.T("u.raytracing") + ": " + (!RayTracingAvailable ? LumiText.T("u.notAvail") : RayTracing ? LumiText.T("ui.on") : LumiText.T("ui.off"));
             s += "   ·   Frame Generation: in Unity nicht verfügbar";
             if (wantsNvidia && !DlssAvailable && Mode != Upscaler.Native) s += "   ·   (kein DLSS auf dieser Karte -> FSR 2)";
             return s;

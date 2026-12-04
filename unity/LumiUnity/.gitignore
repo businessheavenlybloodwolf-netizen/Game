@@ -12,3 +12,7 @@ MemoryCaptures/
 # aus dem Web-Export kopiert (groß, wird mit "Lumi > 3. Level importieren" neu erzeugt)
 Assets/Lumi/Resources/
 Assets/Lumi/Resources.meta
+
+*.log
+
+Installer/Output/
