@@ -1,0 +1,172 @@
+=====================================================================
+  NOVA-TABLET + TRAIN SIM WORLD + EURO TRUCK SIMULATOR 2 / ATS
+  Anleitung zum Einrichten (ab Nova v1.0.32)
+=====================================================================
+
+Kurz gesagt: Nova läuft am PC. Das Tablet ist nur Bildschirm, Touch und
+Mikrofon und redet AUSSCHLIESSLICH per USB-Kabel mit dem PC (nicht übers WLAN).
+Handy-App und Smartwatch bleiben davon unberührt.
+
+
+---------------------------------------------------------------------
+ 0. WAS DU BRAUCHST
+---------------------------------------------------------------------
+- PC mit Windows und der neuesten Nova.exe (GitHub-Release v1.0.32 oder neuer)
+- Python 3 am PC (python.org, beim Installieren "Add Python to PATH" anhaken)
+- Die Datei nova_tablet.py aus dem Nova-Repository (Ordner "tablet").
+  Sie braucht keine Zusatzpakete. Am besten im selben Ordner ablegen
+  und dort ein Terminal öffnen (im Explorer in die Adresszeile "cmd" tippen).
+- Das Tablet (Android 5 oder neuer) und ein USB-Kabel, das Daten überträgt
+  (manche Kabel können nur laden)
+- adb (Android-Werkzeug) lädt das Skript beim ersten Mal selbst von Google
+
+
+---------------------------------------------------------------------
+ 1. TABLET VORBEREITEN (einmalig)
+---------------------------------------------------------------------
+1. Am Tablet: Einstellungen -> Über das Tablet -> 7x auf "Build-Nummer" tippen.
+   Jetzt gibt es die "Entwickleroptionen".
+2. Einstellungen -> Entwickleroptionen -> "USB-Debugging" einschalten.
+3. Tablet per USB an den PC anschließen. Am Tablet erscheint
+   "USB-Debugging zulassen?" -> "Immer zulassen" anhaken -> OK.
+
+
+---------------------------------------------------------------------
+ 2. TABLET PRÜFEN UND ABSPECKEN
+---------------------------------------------------------------------
+   python nova_tablet.py pruefen
+      Liest nur: Modell, Android-Version, RAM, Apps. Ändert nichts.
+      Am Ende steht, ob das Tablet passt:
+        Android 7+    -> alles bestens
+        Android 5/6   -> Tablet-Version per USB funktioniert
+        Android 4.x   -> zu alt, braucht ein neues System (Custom-ROM)
+
+   python nova_tablet.py abspecken
+      Zeigt nur an, welche unnötigen Apps abgeschaltet würden.
+
+   python nova_tablet.py abspecken --ja
+      Schaltet sie wirklich ab und kürzt die Animationen (Tablet wird flotter).
+      Es wird NICHTS gelöscht, nur deaktiviert. Was Nova braucht
+      (Browser/WebView, Tastatur, Google-Sprache) ist geschützt.
+
+   python nova_tablet.py zurueck
+      Macht alles wieder rückgängig.
+
+
+---------------------------------------------------------------------
+ 3. NOVA-TABLET EINRICHTEN
+---------------------------------------------------------------------
+1. Nova.exe am PC starten.
+2. Tablet per USB angeschlossen lassen.
+3. python nova_tablet.py einrichten
+
+Das schaltet die Tablet-Version in Nova ein, verbindet sie übers Kabel und
+öffnet die Nova-Oberfläche auf dem Tablet. Das Tablet bleibt
+am Kabel dauerhaft an. Abziehen, wieder anstecken oder ein Neustart des
+Tablets sind kein Problem, Nova verbindet sich selbst wieder.
+
+Tipp: Die Seite im Tablet-Browser als Lesezeichen bzw. "Zum Startbildschirm
+hinzufügen", dann ist sie mit einem Tipp wieder da.
+
+Die Ansichten oben auf dem Tablet:
+  NOVA      mit Nova reden (Text oder Mikrofon), Antwort mit Stimme vom PC
+  FAHRPULT  Live-Daten aus Train Sim World
+  STEUERN   Zug steuern per Touch (Fahrschalter, Bremse, Richtung)
+  LKW       Cockpit für Euro Truck Simulator 2 / American Truck Simulator
+  NAVI      Karte mit deiner Position für ETS2 / ATS
+
+Mit Nova am PC reden: Ist das Tablet angeschlossen, kannst du ganz normal
+mit dem PC-Mikrofon mit Nova reden. Das Gespräch erscheint auch auf dem
+Tablet, und Zug-Befehle werden im Spiel ausgeführt.
+
+
+---------------------------------------------------------------------
+ 4. TRAIN SIM WORLD (TSW 1 bis TSW 7)
+---------------------------------------------------------------------
+1. In Steam oder Epic: Rechtsklick aufs Spiel -> Eigenschaften ->
+   Startoptionen:  -HTTPAPI
+2. Spiel einmal starten (dabei legt es seinen Datenschlüssel an).
+3. Fertig. Nova findet den Schlüssel selbst, für alle installierten Teile.
+
+Sobald ein Zug fährt, springt das Tablet automatisch aufs FAHRPULT.
+
+Sprachbefehle (Mikrofon-Knopf am Tablet oder am PC):
+  "Fahrschalter auf 50 Prozent"   "Gas auf siebzig"
+  "Bremse auf 30 Prozent"         "Bremse lösen"
+  "Notbremse"                     "Richtung vorwärts / rückwärts / neutral"
+  "Fahrschalter weg"
+Fragen wie "Wie schnell darf ich hier?" beantwortet Nova mit den Live-Daten.
+
+Beifahrer (an/aus unter STEUERN): kündigt Tempowechsel an, warnt bei zu
+schnell, vergibt Punkte. "Neue Fahrt" setzt die Punkte zurück.
+
+
+---------------------------------------------------------------------
+ 5. EURO TRUCK SIMULATOR 2 / AMERICAN TRUCK SIMULATOR
+---------------------------------------------------------------------
+ 5a) Telemetrie-Plugin installieren (einmalig)
+
+   Spiel vorher beenden!
+
+   python nova_tablet.py ets2
+
+   Das sucht ETS2 und ATS in deinen Steam-Bibliotheken und kopiert das
+   Plugin scs-telemetry.dll (aus dem Nova-Release) nach
+       <Spielordner>\bin\win_x64\plugins\
+   Wird das Spiel nicht gefunden:
+       python nova_tablet.py ets2 --pfad "D:\SteamLibrary\steamapps\common\Euro Truck Simulator 2"
+
+   Beim nächsten Spielstart erscheint ein Hinweis, dass das SDK aktiviert
+   wurde -> mit OK bestätigen. (Kommt bei jedem Start, das ist normal.)
+
+   Entfernen: einfach scs-telemetry.dll im plugins-Ordner löschen.
+
+ 5b) Fahren
+
+   Nova starten, Tablet anstecken, Spiel starten und losfahren:
+   Das Tablet springt von selbst auf LKW.
+     LKW:  Tempo, Tempolimit, Tempomat, Gang, Drehzahl, Tank + Reichweite,
+           Schaden, Licht/Blinker, Warnungen, aktueller Auftrag
+     NAVI: Karte, Position + Fahrtrichtung, gefahrene Spur,
+           Restweg und Restzeit.  + / - zoomen, mit dem Finger verschieben,
+           Knopf mit dem Kreis = wieder dem Lkw folgen.
+   Der Beifahrer warnt bei mehr als 6 km/h über dem Limit, bei Tank unter
+   15 % und kurz vor dem Ziel.
+
+ 5c) Straßenkarte für NAVI erzeugen (einmalig, pro Spiel)
+
+   Ohne diesen Schritt zeigt NAVI nur ein Raster mit deiner gefahrenen Strecke.
+   Die Karte wird aus DEINEN Spieldateien erzeugt (mit dem Werkzeug ts-map).
+
+   1. ts-map.zip aus dem Nova-Release (v1.0.32) herunterladen und entpacken.
+   2. TsMap.Canvas.exe starten.
+   3. Den Spielordner von ETS2 (bzw. ATS) auswählen und laden lassen.
+      Mods/DLC-Karten, die du fährst, mit auswählen.
+   4. Im Menü "Export" -> "Tile map" (Kachelkarte) wählen,
+      "TileMapInfo" anhaken, einen leeren Zielordner angeben, z. B. C:\Karte_ETS2.
+      Höchster Zoom 7 bis 8 reicht gut. Mehr dauert sehr lange und braucht viel Platz.
+   5. Danach:
+         python nova_tablet.py karte C:\Karte_ETS2
+      bzw. für American Truck Simulator:
+         python nova_tablet.py karte C:\Karte_ATS --ats
+   Die Karte ist sofort auf dem Tablet unter NAVI zu sehen, ohne Nova neu zu starten.
+   (Gespeichert in %APPDATA%\Nova\ets2map\)
+
+   Nach großen Karten-Updates oder neuen DLCs diesen Schritt einfach wiederholen.
+
+
+---------------------------------------------------------------------
+ 6. WENN WAS NICHT GEHT
+---------------------------------------------------------------------
+- "Kein Gerät gefunden": anderes USB-Kabel/Anschluss testen, USB-Debugging
+  prüfen, Abfrage am Tablet bestätigen.
+- Tablet zeigt nichts: Nova.exe läuft? Dann nochmal
+      python nova_tablet.py einrichten
+- FAHRPULT leer: TSW mit -HTTPAPI gestartet? Einmal komplett neu starten.
+  Manche sehr alte Teile haben die Schnittstelle nicht, das Tablet zeigt
+  dann, welche Teile gefunden wurden.
+- LKW leer: Plugin im Ordner bin\win_x64\plugins? Beim Spielstart kam der
+  SDK-Hinweis? Wenn nicht: python nova_tablet.py ets2 nochmal ausführen.
+- NAVI ohne Straßen: Schritt 5c fehlt oder der Ordner enthielt keine
+  TileMapInfo.json.
+- "Spiel läuft gerade": Spiel beenden, dann den Befehl wiederholen.
