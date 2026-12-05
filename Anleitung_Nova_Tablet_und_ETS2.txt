@@ -4,8 +4,8 @@
 =====================================================================
 
 Kurz gesagt: Nova läuft am PC. Auf dem Tablet läuft die eigene App
-"Nova Tablet". Sie ist Bildschirm, Touch und Mikrofon und redet AUSSCHLIESSLICH
-per USB-Kabel mit dem PC (nicht übers WLAN).
+"Nova Tablet". Sie ist Bildschirm, Touch und Mikrofon und redet per USB-Kabel
+mit dem PC, auf Wunsch auch per WLAN, sogar aus einem anderen Netz (Kapitel 3b).
 Handy-App und Smartwatch bleiben davon unberührt.
 
 
@@ -85,6 +85,40 @@ Die Ansichten oben in der App:
 Mit Nova am PC reden: Ist das Tablet angeschlossen, kannst du ganz normal
 mit dem PC-Mikrofon mit Nova reden. Das Gespräch erscheint auch auf dem
 Tablet, und Zug-Befehle werden im Spiel ausgeführt.
+
+
+---------------------------------------------------------------------
+ 3b. ZUSÄTZLICH PER WLAN (wahlweise)
+---------------------------------------------------------------------
+Einmal mit angestecktem Kabel:
+
+   python nova_tablet.py einrichten --wlan
+
+Danach geht es auch ohne Kabel. Die App nimmt automatisch den Weg, der
+gerade funktioniert: USB-Kabel -> Heimnetz (WLAN) -> Tailscale.
+
+ Im selben WLAN wie der PC:
+   Geht sofort. Windows fragt evtl. einmal nach der Firewall:
+   für Nova "Zugriff zulassen" (private Netzwerke).
+
+ Aus einem ANDEREN Netz (unterwegs, bei Freunden, Handy-Hotspot):
+   Dafür braucht es Tailscale (kostenlos, privates verschlüsseltes Netz,
+   nichts am Router einstellen):
+   1. Tailscale am PC installieren (tailscale.com) und anmelden.
+   2. Tailscale-App auf dem Tablet installieren und mit DEMSELBEN Konto
+      anmelden. (Ob sie auf dem Tablet läuft, hängt von dessen
+      Android-Version ab.)
+   3. Tablet per Kabel anstecken und nochmal:
+         python nova_tablet.py einrichten --wlan
+      Jetzt kennt die App auch die Tailscale-Adresse des PCs.
+
+ Sicherheit: Über WLAN gibt es nur die Tablet-Seiten und nur mit dem
+ geheimen Kopplungsschlüssel. Die PC-Einstellungen sind darüber nicht erreichbar.
+
+ Wieder nur per Kabel:   python nova_tablet.py einrichten --nur-usb
+
+ Hinweis: Nova muss am PC laufen. Ohne Kabel kommt Novas Stimme aus dem
+ Tablet.
 
 
 ---------------------------------------------------------------------
@@ -172,6 +206,9 @@ schnell, vergibt Punkte. "Neue Fahrt" setzt die Punkte zurück.
 - App zeigt "Der PC kennt dieses Tablet nicht mehr": nochmal einrichten.
 - Installation der App scheitert: am Tablet unter Entwickleroptionen
   "Über USB installieren" bzw. "Unbekannte Quellen" erlauben.
+- Per WLAN keine Verbindung: PC und Tablet im selben WLAN? Windows-Firewall
+  für Nova erlaubt? Aus anderen Netzen: Tailscale auf beiden Geräten an und
+  mit demselben Konto angemeldet? Danach einmal per Kabel "einrichten --wlan".
 - Notlösung ohne App:  python nova_tablet.py einrichten --browser
 - FAHRPULT leer: TSW mit -HTTPAPI gestartet? Einmal komplett neu starten.
   Manche sehr alte Teile haben die Schnittstelle nicht, das Tablet zeigt
