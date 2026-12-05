@@ -1,21 +1,23 @@
 =====================================================================
   NOVA-TABLET + TRAIN SIM WORLD + EURO TRUCK SIMULATOR 2 / ATS
-  Anleitung zum Einrichten (ab Nova v1.0.32)
+  Anleitung zum Einrichten
 =====================================================================
 
-Kurz gesagt: Nova läuft am PC. Das Tablet ist nur Bildschirm, Touch und
-Mikrofon und redet AUSSCHLIESSLICH per USB-Kabel mit dem PC (nicht übers WLAN).
+Kurz gesagt: Nova läuft am PC. Auf dem Tablet läuft die eigene App
+"Nova Tablet". Sie ist Bildschirm, Touch und Mikrofon und redet AUSSCHLIESSLICH
+per USB-Kabel mit dem PC (nicht übers WLAN).
 Handy-App und Smartwatch bleiben davon unberührt.
 
 
 ---------------------------------------------------------------------
  0. WAS DU BRAUCHST
 ---------------------------------------------------------------------
-- PC mit Windows und der neuesten Nova.exe (GitHub-Release v1.0.32 oder neuer)
+- PC mit Windows und der neuesten Nova.exe (GitHub-Release, Version mit "NovaTablet.apk")
 - Python 3 am PC (python.org, beim Installieren "Add Python to PATH" anhaken)
-- Die Datei nova_tablet.py aus dem Nova-Repository (Ordner "tablet").
-  Sie braucht keine Zusatzpakete. Am besten im selben Ordner ablegen
-  und dort ein Terminal öffnen (im Explorer in die Adresszeile "cmd" tippen).
+- Die Datei nova_tablet.py (hängt am GitHub-Release, direkt neben Nova.exe).
+  Sie braucht keine Zusatzpakete. In einen Ordner legen und dort ein
+  Terminal öffnen (im Explorer in die Adresszeile "cmd" tippen).
+- Die App NovaTablet.apk lädt das Skript selbst aus dem Release.
 - Das Tablet (Android 5 oder neuer) und ein USB-Kabel, das Daten überträgt
   (manche Kabel können nur laden)
 - adb (Android-Werkzeug) lädt das Skript beim ersten Mal selbst von Google
@@ -60,15 +62,20 @@ Handy-App und Smartwatch bleiben davon unberührt.
 2. Tablet per USB angeschlossen lassen.
 3. python nova_tablet.py einrichten
 
-Das schaltet die Tablet-Version in Nova ein, verbindet sie übers Kabel und
-öffnet die Nova-Oberfläche auf dem Tablet. Das Tablet bleibt
-am Kabel dauerhaft an. Abziehen, wieder anstecken oder ein Neustart des
-Tablets sind kein Problem, Nova verbindet sich selbst wieder.
+Das installiert die App "Nova Tablet" auf dem Tablet, verbindet sie übers
+Kabel mit Nova und startet sie. Die App läuft im Vollbild,
+der Bildschirm bleibt am Kabel an. Abziehen, wieder anstecken oder ein
+Neustart des Tablets sind kein Problem, die App verbindet sich selbst wieder.
+Läuft Nova am PC nicht, zeigt sie "Keine Verbindung zum PC" und wartet.
 
-Tipp: Die Seite im Tablet-Browser als Lesezeichen bzw. "Zum Startbildschirm
-hinzufügen", dann ist sie mit einem Tipp wieder da.
+Tipp: Am Tablet einmal die Home-Taste drücken und "Nova Tablet" als
+Startbildschirm wählen ("Immer"). Dann startet Nova nach jedem Einschalten
+von selbst, und das Tablet ist ein reines Nova-Gerät.
+(Rückgängig: Einstellungen -> Apps -> Standard-Apps -> Startbildschirm.)
 
-Die Ansichten oben auf dem Tablet:
+Fragt Android beim ersten Mikrofon-Druck nach der Mikrofon-Erlaubnis -> Erlauben.
+
+Die Ansichten oben in der App:
   NOVA      mit Nova reden (Text oder Mikrofon), Antwort mit Stimme vom PC
   FAHRPULT  Live-Daten aus Train Sim World
   STEUERN   Zug steuern per Touch (Fahrschalter, Bremse, Richtung)
@@ -138,7 +145,7 @@ schnell, vergibt Punkte. "Neue Fahrt" setzt die Punkte zurück.
    Ohne diesen Schritt zeigt NAVI nur ein Raster mit deiner gefahrenen Strecke.
    Die Karte wird aus DEINEN Spieldateien erzeugt (mit dem Werkzeug ts-map).
 
-   1. ts-map.zip aus dem Nova-Release (v1.0.32) herunterladen und entpacken.
+   1. ts-map.zip aus dem Nova-Release herunterladen und entpacken.
    2. TsMap.Canvas.exe starten.
    3. Den Spielordner von ETS2 (bzw. ATS) auswählen und laden lassen.
       Mods/DLC-Karten, die du fährst, mit auswählen.
@@ -160,8 +167,12 @@ schnell, vergibt Punkte. "Neue Fahrt" setzt die Punkte zurück.
 ---------------------------------------------------------------------
 - "Kein Gerät gefunden": anderes USB-Kabel/Anschluss testen, USB-Debugging
   prüfen, Abfrage am Tablet bestätigen.
-- Tablet zeigt nichts: Nova.exe läuft? Dann nochmal
-      python nova_tablet.py einrichten
+- App zeigt "Keine Verbindung zum PC": Nova.exe läuft? Kabel steckt?
+  Dann nochmal:  python nova_tablet.py einrichten
+- App zeigt "Der PC kennt dieses Tablet nicht mehr": nochmal einrichten.
+- Installation der App scheitert: am Tablet unter Entwickleroptionen
+  "Über USB installieren" bzw. "Unbekannte Quellen" erlauben.
+- Notlösung ohne App:  python nova_tablet.py einrichten --browser
 - FAHRPULT leer: TSW mit -HTTPAPI gestartet? Einmal komplett neu starten.
   Manche sehr alte Teile haben die Schnittstelle nicht, das Tablet zeigt
   dann, welche Teile gefunden wurden.
